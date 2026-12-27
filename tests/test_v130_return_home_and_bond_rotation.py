@@ -250,7 +250,7 @@ def test_unknown_screen_stops_safely_without_selling(finale_inventory):
             assert "主界面判断-返回" not in blocked.step_calls and not blocked.sell_calls
         import numpy as np
         finale_inventory._save_home_failure(np.zeros((8, 8, 3), dtype=np.uint8))
-        images = list(pathlib.Path("debug/screencap").glob("finale_return_home_*.png"))
+        images = list(pathlib.Path("debug/screencap/diagnostics").glob("finale_return_home_*.png"))
         assert len(images) == 1 and images[0].stat().st_size > 0
         print("[PASS] 场景 B：未知画面超时安全停止、严禁乱点且严禁出售种火")
     finally:

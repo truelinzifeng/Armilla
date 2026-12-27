@@ -216,7 +216,7 @@ def _save_achievement_snapshot(
     allow_when_stopped: bool = False,
 ) -> BondStop | None:
     """保存 10–15 级达成画面截图（9 级及以下绝不保存纪念截图；同场相同或低等级不重复保存）。"""
-    if context.tasker.stopping or type(level) is not int or level < 10:
+    if context.tasker.stopping or type(level) is not int or not 10 <= level <= 15:
         return None
     root = _root(context)
     battle_no = bond_stops.battle_number(root)
@@ -438,7 +438,7 @@ def _defer_partial_stop(root, token, rotation, level):
     return True
 
 
-def _inspect_upgrade(context, token, image, rules, *, evidence_image=None, followup=False):
+def _inspect_upgrade(context, token, image, rules, *, controller=None, evidence_image=None, followup=False):
     """确认羁绊升级展示后，同帧读取精确新等级（1–15）：
     - 1–8 级：非目标等级，放行；
     - 9 级：绝不保存纪念截图；有 9 级换人且有下一场时登记换人；9 级停止则停在本画面；
@@ -458,36 +458,57 @@ def _inspect_upgrade(context, token, image, rules, *, evidence_image=None, follo
         return True, bond_stops.get(root)
 
     if watch_upgrade:
+        stop_nine = cfg_rotation is not None
         if cfg_rotation is None:
-            # 非同关周回（如主线/Free）：保持兼容原 9 级停止逻辑
             getter = getattr(context, "get_node_data", None)
             attach = ((getter(CONFIG_NODE) or {}).get("attach") or {}) if getter else {}
             stop_nine = attach.get("native_bond_nine_enabled", False) is True
-            hit_level = read_bond_upgrade_level(context, image)
-            if hit_level is None and stop_nine and read_bond_nine(context, image):
-                hit_level = 9
+
+        # 横幅可能先于等级数字淡入。只在仍能确认升级展示的帧上读数和留图。
+        initial_image = image
+        hit_level = read_bond_upgrade_level(context, image)
+        for _ in range(2):
+            if hit_level is not None:
+                break
             if context.tasker.stopping or not bond_stops.valid(root, token):
                 return True, None
-            bond_stops.mark_upgrade_digest(root, token, digest)
-            bond_stops.set_panel_checked(root, token, True)
+            if controller is None:
+                controller = getattr(context.tasker, "controller", None)
+            if controller is None:
+                break
+            time.sleep(0.35)
+            if context.tasker.stopping or not bond_stops.valid(root, token):
+                return True, None
+            frame = controller.post_screencap().wait().get()
+            if frame is None:
+                continue
+            if not read_bond_upgrade(context, frame):
+                break
+            image = frame
+            hit_level = read_bond_upgrade_level(context, image)
+        if hit_level is None and stop_nine and read_bond_nine(context, image):
+            hit_level = 9
+        if context.tasker.stopping or not bond_stops.valid(root, token):
+            return True, None
+        bond_stops.mark_upgrade_digest(root, token, digest)
+        if image is not initial_image:
+            final_digest = _digest(image)
+            if final_digest != digest and bond_stops.upgrade_digest_seen(root, final_digest):
+                return True, bond_stops.get(root)
+            bond_stops.mark_upgrade_digest(root, token, final_digest)
+        bond_stops.set_panel_checked(root, token, True)
+        if cfg_rotation is None:
             if hit_level is not None and 10 <= hit_level <= 15:
                 _save_achievement_snapshot(context, token, image, hit_level)
                 if mode != "off":
                     return True, _stop(context, token, image, "bond_level", f"有从者羁绊升至{hit_level}级", level=hit_level)
             if hit_level == 9 and stop_nine:
                 return True, _stop(context, token, image, "bond_nine", "有从者羁绊升至9级", level=9)
-            if mode == "off":
+            if mode == "off" or (hit_level is not None and 1 <= hit_level <= 8):
                 bond_stops.start_observation(root, token, time.monotonic())
                 bond_stops.complete_observation(root, token)
                 return True, None
         else:
-            hit_level = read_bond_upgrade_level(context, image)
-            if hit_level is None and read_bond_nine(context, image):
-                hit_level = 9
-            if context.tasker.stopping or not bond_stops.valid(root, token):
-                return True, None
-            bond_stops.mark_upgrade_digest(root, token, digest)
-            bond_stops.set_panel_checked(root, token, True)
             battle_no = bond_stops.battle_number(root)
 
             # ---- A. 刚升到 9 级：不保存 9 级纪念截图 ----
@@ -677,9 +698,9 @@ def inspect_bond_stop(context, image, *, controller=None) -> BondStop | None:
                     return stopped
             if not watch_upgrade or bond_stops.panel_checked(root):
                 return None
-            return _inspect_upgrade(context, token, image, rules, followup=True)[1]
+            return _inspect_upgrade(context, token, image, rules, controller=controller, followup=True)[1]
         if not read_bond_page(context, image):
-            _, stopped = _inspect_upgrade(context, token, image, rules)
+            _, stopped = _inspect_upgrade(context, token, image, rules, controller=controller)
             return stopped
         started_at = bond_stops.start_observation(root, token, time.monotonic())
         if started_at is None:
@@ -690,7 +711,7 @@ def inspect_bond_stop(context, image, *, controller=None) -> BondStop | None:
         stopped = _inspect_max(context, token, evidence_image, mode, target_column, order)
         if stopped or bond_stops.check_skipped(root):
             return stopped
-        recognized, stopped = _inspect_upgrade(context, token, image, rules,
+        recognized, stopped = _inspect_upgrade(context, token, image, rules, controller=controller,
                                                evidence_image=evidence_image)
         if recognized or bond_stops.observation_complete(root):
             return stopped
@@ -720,7 +741,7 @@ def inspect_bond_stop(context, image, *, controller=None) -> BondStop | None:
                 stopped = _inspect_max(context, token, current_image, mode, target_column, order)
                 if stopped or bond_stops.check_skipped(root):
                     return stopped
-            recognized, stopped = _inspect_upgrade(context, token, current_image, rules,
+            recognized, stopped = _inspect_upgrade(context, token, current_image, rules, controller=controller,
                                                    evidence_image=evidence_image)
             if recognized or bond_stops.observation_complete(root):
                 return stopped
@@ -762,23 +783,29 @@ def _save_evidence(context, result: BondStop | None) -> BondStop | None:
             raise ValueError("没有可保存的命中截图")
         android = sys.platform == "android" or os.environ.get("MAAFGO_PLATFORM") == "android"
         directory = Path("log" if android else "debug") / "screencap"
+        achievement = {
+            "bond_max_snapshot": "bond_max",
+            "bond_max": "bond_max",
+            "bond_level_snapshot": "bond_level",
+            "bond_level": "bond_level",
+            "bond_flame_capped": "bond_flame_stop",
+        }.get(result.reason)
+        if achievement and 10 <= result.level <= 15:
+            prefix = achievement
+        else:
+            directory /= "diagnostics"
+            prefix = "bond_deferred" if result.reason == "bond_upgrade_deferred" else "bond_stop"
         directory.mkdir(parents=True, exist_ok=True)
         slots = "-".join(map(str, result.formation_slots)) or "unconfirmed"
         lv_tag = f"_lv{result.level}" if result.level >= 10 else ""
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
-        prefix = {
-            "bond_upgrade_deferred": "bond_deferred",
-            "bond_max_snapshot": "bond_max",
-            "bond_level_snapshot": "bond_level",
-            "bond_flame_capped": "bond_flame_stop",
-        }.get(result.reason, "bond_stop")
         target = directory / f"{prefix}_{timestamp}_task{_root(context)}_battle{result.battle}{lv_tag}_slot{slots}.png"
         ok, encoded = cv2.imencode(".png", result.image)
         if not ok:
             raise ValueError("PNG编码失败")
         encoded.tofile(str(target))
         result.screenshot_path = str(target.resolve())
-        if result.latest_image is not None:
+        if result.latest_image is not None and prefix in ("bond_deferred", "bond_stop"):
             latest_target = target.with_name(target.stem + "_latest.png")
             ok, encoded = cv2.imencode(".png", result.latest_image)
             if not ok:

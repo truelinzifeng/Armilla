@@ -22,6 +22,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -289,6 +290,40 @@ def main():
             assert r.pending
             assert not bond_priority.decide_batch(resolved, r, {4: (7, 10)}).stop_reason
             assert bond_priority.decide_batch(resolved, r, {4: (lv, 11)}).stop_reason
+
+        # 淡入时第一帧读不到数字；只使用仍有横幅的重抓帧。
+        shots = sandbox / "debug" / "screencap"
+        for root, levels in enumerate((("6",), (None, "7"), (None, None), ("10",)), 1200):
+            bond_stops.begin(root)
+            start(root)
+            bond_stops.battle_started(root, 1, another_battle_planned=True)
+            bond_stops.set_formation(root, make_formation_snapshot())
+            ctx = FakeContext(root, upgrade_visible=True, upgrade_level=None)
+            remaining = iter(levels)
+            fresh = np.full_like(frame, 88)
+            def capture():
+                ctx.upgrade_level = next(remaining)
+                return fresh
+            controller = Mock()
+            controller.post_screencap.return_value.wait.return_value.get.side_effect = capture
+            before = set(shots.glob("*.png"))
+            with patch.object(bsa.time, "sleep") as wait:
+                assert bsa.inspect_bond_stop(ctx, frame, controller=controller) is None
+                assert wait.call_count == len(levels)
+                wait.assert_called_with(0.35)
+            new = set(shots.glob("*.png")) - before
+            deferred = bond_stops.deferred(root)
+            if levels[-1] is None:
+                assert deferred and not new
+                assert pathlib.Path(deferred.screenshot_path).parent.samefile(shots / "diagnostics")
+                assert pathlib.Path(deferred.latest_screenshot_path).is_file()
+            elif levels[-1] == "10":
+                assert not deferred and len(new) == 1
+                saved = new.pop()
+                assert saved.name.startswith("bond_level_")
+                assert np.array_equal(bsa.cv2.imread(str(saved)), fresh)
+            else:
+                assert not deferred and not new and not bond_stops.rotation(root).pending
 
         # 6. Candidate exhaustion raises clear ValueError (never randomly fills!)
         exhausted_plan = {**resolved, "maaBondRotation": {**settings, "servantIds": [800100]}}

@@ -336,7 +336,7 @@ def _save_home_failure(frame):
         return
     try:
         import cv2
-        path = Path("debug/screencap") / datetime.now().strftime("finale_return_home_%Y%m%d_%H%M%S_%f.png")
+        path = Path("debug/screencap/diagnostics") / datetime.now().strftime("finale_return_home_%Y%m%d_%H%M%S_%f.png")
         path.parent.mkdir(parents=True, exist_ok=True)
         ok, png = cv2.imencode(".png", frame)
         if not ok:

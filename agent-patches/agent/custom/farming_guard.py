@@ -57,7 +57,7 @@ def _snapshot(image):
     import cv2
     from datetime import datetime
     from pathlib import Path
-    path = Path("debug/screencap") / datetime.now().strftime("invalid_operation_%Y%m%d_%H%M%S_%f.png")
+    path = Path("debug/screencap/diagnostics") / datetime.now().strftime("invalid_operation_%Y%m%d_%H%M%S_%f.png")
     path.parent.mkdir(parents=True, exist_ok=True)
     ok, data = cv2.imencode(".png", image)
     if not ok:
