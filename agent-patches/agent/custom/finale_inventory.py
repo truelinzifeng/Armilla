@@ -347,6 +347,33 @@ def _save_home_failure(frame):
         mfaalog.warning(f"[终章] 末帧保存失败（{type(exc).__name__}），请检查可用空间。")
 
 
+def _guarded_back(context, frame, deadline):
+    """One isolated Android Back. Never let the upstream JumpBack loop drive it."""
+    if frame is None or context.tasker.stopping or farming_guard.check_popup(context, frame, force=True):
+        return False
+    if any(_reco_hit(context, n, frame) for n in (
+        "终章-仓满关闭按钮", "终章-从者仓满模板", "终章-从者仓满提示文字",
+        "连续出击_继续", "关闭连续出击",
+    )):
+        return False
+    try:
+        dialog = farming_guard._ocr(context, frame, [100, 70, 1080, 610], [
+            r"确\s*定|確\s*定|关\s*闭|關\s*閉|取\s*消|是\s*否",
+            r"確認|确认|重试|重試|通信|[錯错][誤误]|[标標][题題]|退出|[继繼][续續]|OK",
+            r"操作[无無]效|[无無]法|不合法|非法操作",
+        ])
+    except Exception:
+        return False
+    if dialog.hit or context.tasker.stopping or time.monotonic() + 2.5 >= deadline:
+        return False
+    node = "主界面判断-返回"
+    detail = context.run_task(node, pipeline_override={node: {
+        "enabled": True, "max_hit": 3, "pre_delay": 0, "post_delay": 1500,
+        "timeout": 1000, "next": [], "on_error": [],
+    }})
+    return bool(detail and detail.status.succeeded and not context.tasker.stopping)
+
+
 def _return_home_safely(context) -> bool:
     """带新帧确认、已知画面安全返回、明确时限与有限重试的回主界面流程。"""
     t0 = time.monotonic()
@@ -411,12 +438,15 @@ def _return_home_safely(context) -> bool:
         if attempt > 0:
             if time.monotonic() >= deadline - 5.0:
                 break
-            # 仅在观测到已知画面（例如转场慢一拍刚出现主界面/地图/连续出击弹窗）时才允许有限复试 1 次；
-            # 若为未知画面（或未恢复）绝不重复乱点或无限重试。
-            retry_frame = _fresh_frame(context)
-            if retry_frame is None:
-                break
-            last_screen = _identify_known_screen(context, retry_frame)
+            # 第二轮只在未知画面逐次放行返回。每次重新识别，已知画面优先。
+            for back_count in range(4):
+                retry_frame = _fresh_frame(context)
+                last_screen = _identify_known_screen(context, retry_frame)
+                if last_screen != "unknown" or back_count == 3:
+                    break
+                if not _guarded_back(context, retry_frame, deadline):
+                    break
+                retries += 1
             if last_screen in ("unknown", "unobserved"):
                 break
             if last_screen != "main_ui":

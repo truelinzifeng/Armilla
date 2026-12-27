@@ -154,6 +154,10 @@ class _FakeFinaleContext:
         if entry in ("星回-关闭普通连续出击", "作战成功_结束战斗"):
             assert pipeline_override[entry]["next"] == []
             return _FakeDetail(entry, _FakeStatus(True))
+        if entry == "主界面判断-返回":
+            assert pipeline_override[entry]["post_delay"] >= 1500
+            assert pipeline_override[entry]["next"] == []
+            return _FakeDetail(entry, _FakeStatus(True))
         if entry == "回主界面":
             assert not pipeline_override["主界面判断-返回"]["enabled"]
             assert not pipeline_override["有弹窗返回"]["enabled"]
@@ -231,6 +235,19 @@ def test_unknown_screen_stops_safely_without_selling(finale_inventory):
         failed = [e for e in ctx.stage_events if e.get("status") == "failed"]
         assert failed and failed[-1].get("error_code") == "FINALE_RETURN_HOME_FAILED"
         assert "未知画面" in failed[-1].get("detail", "")
+        from unittest.mock import patch
+        guard = finale_inventory.farming_guard
+        with patch.object(guard, "_ocr", return_value=_FakeReco(hit=False)):
+            stuck = _FakeFinaleContext(["unknown"], home_succeeds_on_attempt=None)
+            assert not finale_inventory.recover(stuck)
+            assert stuck.step_calls.count("主界面判断-返回") == 3 and not stuck.sell_calls
+            recovered = _FakeFinaleContext(["unknown"] * 6 + ["main_ui"], home_succeeds_on_attempt=2)
+            assert finale_inventory.recover(recovered)
+            assert recovered.step_calls.count("主界面判断-返回") == 1 and recovered.sell_calls == 1
+        with patch.object(guard, "_ocr", return_value=_FakeReco(hit=True)):
+            blocked = _FakeFinaleContext(["unknown"], home_succeeds_on_attempt=None)
+            assert not finale_inventory.recover(blocked)
+            assert "主界面判断-返回" not in blocked.step_calls and not blocked.sell_calls
         import numpy as np
         finale_inventory._save_home_failure(np.zeros((8, 8, 3), dtype=np.uint8))
         images = list(pathlib.Path("debug/screencap").glob("finale_return_home_*.png"))

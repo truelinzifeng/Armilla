@@ -49,6 +49,16 @@ class PopupTest(unittest.TestCase):
         self.click.assert_not_called()
         self.assert_fault()
 
+    def test_support_frames_bypass_poll_cooldown(self):
+        self.assertFalse(self.check(self.normal))
+        with patch.object(fg, "_ocr", self.read), patch.object(fg, "_snapshot") as save:
+            save.return_value = "debug/screencap/test.png"
+            frame = ("无法进行该操作",)
+            self.assertTrue(self.guard.check(self.ctx, frame, force=True))
+            save.assert_called_once_with(frame)
+        self.assert_fault()
+        self.click.assert_not_called()
+
     def test_variants(self):
         for text in ["操作無效", "无法进行该操作", "無 法 進 行 該 操 作", "該操作不合法",
                      "该操作不合法", "无法执行该操作", "無法執行該操作", "非 法 操 作"]:
