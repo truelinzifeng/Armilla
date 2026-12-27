@@ -162,13 +162,15 @@ test('星回个人界面左下角已彻底移除日志入口、红点与抽屉�
   assert.ok(!bugSvc.includes('duration: 6000'), 'bugReportService 不应残留旧 6 秒故障 toast');
 });
 
-test('故障逐条确认，桌面回退标记仅由独立窗口管理器控制', () => {
+test('故障逐条确认，主窗口显示遮罩并关闭旧窗口', () => {
   const dialog = fs.readFileSync(path.join(REPO_ROOT, 'src/components/FaultAlertDialog.tsx'), 'utf8');
   const manager = fs.readFileSync(path.join(REPO_ROOT, 'src-tauri/src/taskbar_alert.rs'), 'utf8');
   assert.equal(dialog.split('await markBugIncidentRead(incident.eventId)').length - 1, 2);
   assert.ok(!dialog.includes('markAllBugIncidentsRead'));
-  assert.ok(dialog.includes('isTauri() && !fallback'));
-  assert.ok(manager.includes('set_fault_fallback(app, true)'));
-  assert.ok(manager.includes('set_fault_fallback(app, false)'));
-  for (const src of [dialog, manager]) assert.ok(src.includes('asterloop-fault-fallback'));
+  const overlay = dialog.slice(dialog.indexOf('export function FaultAlertOverlay'));
+  assert.ok(overlay.includes('if (!current) return null'));
+  assert.ok(overlay.includes('fault-alert-backdrop'));
+  assert.ok(!overlay.includes('isTauri()'));
+  assert.ok(!manager.includes('WebviewWindowBuilder'));
+  assert.ok(manager.includes('win.close()'));
 });
