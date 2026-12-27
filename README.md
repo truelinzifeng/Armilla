@@ -7,12 +7,12 @@
 <p align="center">面向 FGO 日常周回、终章柱子战与账号管理的 Windows 个人工作台</p>
 
 <p align="center">
-  <a href="https://github.com/truelinzifeng/Asterloop/releases/download/v1.5.1/Asterloop-v1.5.1-win-x86_64-portable.zip">下载 v1.5.1 · Windows x64 便携版</a> ·
-  <a href="https://github.com/truelinzifeng/Asterloop/releases/tag/v1.5.1">更新日志与签名文件</a> ·
+  <a href="https://github.com/truelinzifeng/Asterloop/releases/download/v1.5.2/Asterloop-v1.5.2-win-x86_64-portable.zip">下载 v1.5.2 · Windows x64 便携版</a> ·
+  <a href="https://github.com/truelinzifeng/Asterloop/releases/tag/v1.5.2">更新日志与签名文件</a> ·
   <a href="./NOTICE.md">上游归属</a>
 </p>
 
-解压后运行 `Asterloop.exe`。手动升级时请先退出旧程序，备份并保留 `config/` 和 `debug/`，将压缩包内 `Asterloop/` 的内容覆盖到原程序所在目录。星回也可通过左下角铃铛检查更新，校验发布签名和文件完整性。
+解压后运行 `Asterloop.exe`。手动升级时请先退出旧程序，备份并保留 `config/` 和 `debug/`，将压缩包内 `Asterloop/` 的内容覆盖到原程序所在目录。星回也可通过左下角「信息」检查更新，校验发布签名和文件完整性。
 
 ## 重复刷取
 

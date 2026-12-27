@@ -251,6 +251,7 @@ impl FarmingWatch {
 }
 
 struct BugReportManager {
+    last_stage_event: Option<(Option<i64>, Value)>,
     watch: Option<FarmingWatch>,
     dir: PathBuf,
     state: PersistedBugState,
@@ -787,6 +788,7 @@ impl BugReportManager {
         let mut mgr = Self {
             dir,
             watch: None,
+            last_stage_event: None,
             state: PersistedBugState::default(),
             last_write_error: None,
             active_stage_label: None,
@@ -1092,6 +1094,7 @@ impl BugReportManager {
             dirty: false,
         };
         self.active_stage_label = None;
+        self.last_stage_event = None;
         self.watch = FarmingWatch::from_pipeline(pipeline_override);
         self.state.active_run = Some(run);
         self.persist_state();
@@ -1105,13 +1108,29 @@ impl BugReportManager {
         retries: u32,
         detail: String,
     ) {
-        run.stage_timings.push(StageTiming {
+        let next = StageTiming {
             stage: sanitize_diagnostic_text(stage),
             node: sanitize_diagnostic_text(node),
             duration_ms,
             retries,
             detail: sanitize_diagnostic_text(&detail),
-        });
+        };
+        // An explicit Agent duration and the enclosing pipeline clock overlap.
+        // Prefer the explicit measurement, never add those two durations.
+        if let Some(last) = run.stage_timings.last_mut().filter(|t| t.stage == next.stage) {
+            if last.detail.is_empty() && !next.detail.is_empty() {
+                *last = next;
+                return;
+            }
+            if next.detail.is_empty() || (last.node == next.node && last.detail == next.detail) {
+                if last.detail.is_empty() || !next.detail.is_empty() {
+                    last.duration_ms = last.duration_ms.max(duration_ms);
+                }
+                last.retries = last.retries.max(retries);
+                return;
+            }
+        }
+        run.stage_timings.push(next);
         if run.stage_timings.len() > MAX_STAGE_TIMINGS {
             let drain = run.stage_timings.len() - MAX_STAGE_TIMINGS;
             run.stage_timings.drain(0..drain);
@@ -1158,6 +1177,19 @@ impl BugReportManager {
         if run.trail.len() > MAX_TRAIL_STEPS {
             let drain = run.trail.len() - MAX_TRAIL_STEPS;
             run.trail.drain(0..drain);
+        }
+    }
+
+    fn clear_recovered_probe(run: &mut ActiveRunRecord) {
+        if run.original_failure_stage.as_deref() == Some("执行失败")
+            && run.original_failed_node.as_deref().is_some_and(|n| n.starts_with("战斗_"))
+        {
+            // Keep the probe in the trail for debugging, but let later failures own the incident.
+            run.original_failed_node = None;
+            run.original_failure_stage = None;
+            run.original_failure_reason = None;
+            run.confirmed_stage = None;
+            run.dirty = true;
         }
     }
 
@@ -1213,6 +1245,12 @@ impl BugReportManager {
             if let Some(watch) = &self.watch {
                 if !watch.owns(st, run.root_task_id) { return None; }
             }
+            // One DoNothing focus is repeated on NextList, Action and PipelineNode callbacks.
+            if self.last_stage_event.as_ref().is_some_and(|(id, payload)| *id == task_id && payload == st) {
+                return None;
+            }
+            self.last_stage_event = Some((task_id, st.clone()));
+            if st["status"] == "succeeded" { Self::clear_recovered_probe(run); }
             let stage = st.get("stage").and_then(|v| v.as_str()).unwrap_or("执行阶段");
             let st_node = st
                 .get("node")
@@ -1311,6 +1349,8 @@ impl BugReportManager {
                 if let Some(done) = prog.get("completed").and_then(|v| v.as_u64()) {
                     let done_u32 = done as u32;
                     if done_u32 > run.completed_battles {
+                        Self::clear_recovered_probe(run);
+                        self.last_stage_event = None;
                         run.completed_battles = done_u32;
                         if let Some(w) = &mut self.watch { w.milestones.clear(); }
                         run.last_progress_at = now.clone();
@@ -1377,6 +1417,7 @@ impl BugReportManager {
                 next_active_label = Some(None);
             }
         } else if msg == "Node.PipelineNode.Succeeded" && !node_name.is_empty() {
+            Self::clear_recovered_probe(run);
             let prev_ok = run.last_success_node.as_deref();
             let distinct = prev_ok != Some(node_name.as_str());
             run.last_success_node = Some(sanitize_diagnostic_text(&node_name));
@@ -2554,6 +2595,24 @@ mod tests {
         let stall = mgr.check_suspected_stall();
         assert!(stall.is_some());
         assert_eq!(stall.unwrap().waiting_node, "羁绊换人-等待助战");
+    }
+
+    #[test]
+    fn recovered_skill_probe_and_replayed_home_focus() {
+        let dir = tempdir().unwrap();
+        let mut mgr = BugReportManager::new_in_dir(dir.path().to_owned());
+        mgr.start_run("i", Some(1), "终章", "{}");
+        mgr.handle_maa_event("i", "Node.NextList.Failed", r#"{"name":"战斗_特殊技能处理"}"#);
+        mgr.handle_maa_event("i", "Node.PipelineNode.Succeeded", r#"{"name":"执行原生自动战斗"}"#);
+        assert!(mgr.state.active_run.as_ref().unwrap().confirmed_stage.is_none());
+        let raw = r#"{"task_id":3,"focus":{"asterloop_stage":{"node":"回主界面","stage":"返回主界面","status":"failed","error_code":"FINALE_RETURN_HOME_FAILED","detail":"未能返回","duration_ms":2468}}}"#;
+        for _ in 0..8 { mgr.handle_maa_event("i", "Node.Action.Succeeded", raw); }
+        let inc = mgr.handle_maa_event("i", "Tasker.Task.Failed", r#"{"task_id":1}"#).unwrap();
+        assert_eq!(inc.error_code, "FINALE_RETURN_HOME_FAILED");
+        assert_eq!(inc.confirmed_stage.as_deref(), Some("返回主界面"));
+        let home: Vec<_> = inc.stage_timings.iter().filter(|s| s.stage == "返回主界面").collect();
+        assert_eq!(home.len(), 1);
+        assert_eq!(home[0].duration_ms, 2468);
     }
 
     #[test]

@@ -20,10 +20,6 @@ import {
   ConnectionPanel,
 } from '@/components';
 import { BackgroundOverlay } from '@/components/BackgroundOverlay';
-import { BuiltinSkinShell } from '@/components/skins/BuiltinSkinShell';
-import { BbDubaiMasthead } from '@/components/skins/BbDubaiMasthead';
-import { BbDubaiTaskHeading } from '@/components/skins/BbDubaiTaskHeading';
-import { isLunarSkin } from '@/skins/types';
 import { isSingleInstanceFeatureNav } from '@/utils/featureNavigation';
 import { isAllowedSettingsHotkey } from '@/components/FormControls';
 import type { BadPathType } from '@/components';
@@ -89,7 +85,7 @@ import { getApiBase } from '@/utils/backendApi';
 import { getAllLogsFromBackend } from '@/utils/logStdout';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
 import i18n, { getInterfaceLangKey } from '@/i18n';
-import { applyTheme, resolveThemeMode, registerCustomAccent, clearCustomAccents } from '@/themes';
+import { applyTheme, resolveThemeMode } from '@/themes';
 import { Toaster, toast } from 'sonner';
 import { loadWebUIAppearance, loadWebUILayout } from '@/services/appearanceStorage';
 import { mergeRuntimeLogs, removeLegacyPersistedRuntimeLogs } from '@/utils/runtimeLogMerge';
@@ -258,9 +254,7 @@ function AppContent() {
     setJustUpdatedInfo,
     setShowInstallConfirmModal,
     showInstallConfirmModal,
-    updateInfo,
     downloadStatus,
-    setShowUpdateDialog,
     showAddTaskPanel,
     setShowAddTaskPanel,
     rightPanelWidth,
@@ -272,7 +266,6 @@ function AppContent() {
     scheduledUpdateCheckEnabled,
     scheduledUpdateCheckTime,
     autoUpdateEnabled,
-    skinId,
     utilityPanel,
     setUtilityPanel,
   } = useAppStore(
@@ -305,9 +298,7 @@ function AppContent() {
       setJustUpdatedInfo: state.setJustUpdatedInfo,
       setShowInstallConfirmModal: state.setShowInstallConfirmModal,
       showInstallConfirmModal: state.showInstallConfirmModal,
-      updateInfo: state.updateInfo,
       downloadStatus: state.downloadStatus,
-      setShowUpdateDialog: state.setShowUpdateDialog,
       showAddTaskPanel: state.showAddTaskPanel,
       setShowAddTaskPanel: state.setShowAddTaskPanel,
       rightPanelWidth: state.rightPanelWidth,
@@ -319,15 +310,11 @@ function AppContent() {
       scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
       scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
       autoUpdateEnabled: state.mirrorChyanSettings.autoUpdateEnabled ?? true,
-      skinId: state.skinId,
       utilityPanel: state.utilityPanel,
       setUtilityPanel: state.setUtilityPanel,
     })),
   );
 
-  // BB迪拜 皮肤在桌面端使用纵向实例导航；MaaFgo 单实例精简壳移除顶部横幅与常驻右侧栏
-  const lunarSkin = isLunarSkin(skinId);
-  const lunarLayout = lunarSkin && !isMobile;
   const singleInstanceNav = isSingleInstanceFeatureNav(projectInterface);
   const compactSingleInstanceShell = singleInstanceNav && !isMobile && !dashboardView;
 
@@ -461,18 +448,12 @@ function AppContent() {
   }, [setDashboardView]);
 
   const isResizingRef = useRef(false);
-  const lunarSidebarDrag = useRef<{ workspace: HTMLElement; offset: number } | null>(null);
-
   // 调整右侧面板宽度
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizingRef.current) return;
 
-      const drag = lunarSidebarDrag.current;
-      const rightEdge = drag
-        ? drag.workspace.getBoundingClientRect().right - drag.offset
-        : document.body.clientWidth;
-      const newWidth = rightEdge - e.clientX;
+      const newWidth = document.body.clientWidth - e.clientX;
       const store = useAppStore.getState();
 
       if (newWidth < 160) {
@@ -483,9 +464,7 @@ function AppContent() {
         // 最大宽度 = 窗口宽度 - 左侧最小宽度 - 分隔条宽度(约4px)
         const maxWidth = Math.min(800, document.body.clientWidth - MIN_LEFT_PANEL_WIDTH - 4);
         store.setRightPanelCollapsed(false);
-        const clampedWidth = drag
-          ? Math.max(240, Math.min(800, newWidth))
-          : Math.max(320, Math.min(maxWidth, newWidth));
+        const clampedWidth = Math.max(320, Math.min(maxWidth, newWidth));
         store.setRightPanelWidth(clampedWidth);
       }
     };
@@ -493,7 +472,6 @@ function AppContent() {
     const handleMouseUp = () => {
       if (isResizingRef.current) {
         isResizingRef.current = false;
-        lunarSidebarDrag.current = null;
         document.body.style.cursor = '';
         document.body.style.userSelect = '';
       }
@@ -511,22 +489,16 @@ function AppContent() {
   const handleResizeStart = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.preventDefault(); // 防止选中文本
-      const workspace = lunarLayout ? e.currentTarget.parentElement : null;
-      const sidebar = workspace?.querySelector('[data-skin-slot="sidebar"]');
-      const panelEdge =
-        sidebar?.getBoundingClientRect().left ?? e.currentTarget.getBoundingClientRect().right;
-      lunarSidebarDrag.current = workspace ? { workspace, offset: panelEdge - e.clientX } : null;
       isResizingRef.current = true;
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
     },
-    [lunarLayout],
+    [],
   );
 
   // 允许其他组件触发同一套分隔条拖拽逻辑（例如 AddTaskPanel 顶部也可拖拽）
   useEffect(() => {
     const onExternalResizeStart = () => {
-      lunarSidebarDrag.current = null;
       isResizingRef.current = true;
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
@@ -657,13 +629,11 @@ function AppContent() {
       setUpdateInfo(updateResult);
       if (updateResult.hasUpdate) {
         log.info(`发现新版本: ${updateResult.versionName}`);
-        useAppStore.getState().setShowUpdateDialog(true);
         if (updateResult.downloadUrl) {
           startAutoDownload(updateResult);
         }
       } else if (updateResult.errorCode) {
         log.warn(`更新检查返回错误: code=${updateResult.errorCode}`);
-        useAppStore.getState().setShowUpdateDialog(true);
       }
     },
     [setUpdateInfo, startAutoDownload],
@@ -1371,19 +1341,7 @@ function AppContent() {
     if (!isTauri()) {
       const localAppearance = loadWebUIAppearance();
       if (localAppearance) {
-        clearCustomAccents();
-        localAppearance.customAccents?.forEach((a) => registerCustomAccent(a));
-        useAppStore.setState({
-          theme: localAppearance.theme,
-          skinId: localAppearance.skinId,
-          skinReducedMotion: localAppearance.skinReducedMotion,
-          skinBbDubaiAnimated: localAppearance.skinBbDubaiAnimated,
-          accentColor: localAppearance.accentColor,
-          language: localAppearance.language,
-          backgroundImage: localAppearance.backgroundImage,
-          backgroundOpacity: localAppearance.backgroundOpacity,
-          customAccents: localAppearance.customAccents || [],
-        });
+        useAppStore.setState({ theme: localAppearance.theme, language: localAppearance.language });
       }
       const localLayout = loadWebUILayout();
       if (localLayout) {
@@ -1743,17 +1701,10 @@ function AppContent() {
       if (downloadStatus === 'completed') {
         setShowInstallConfirmModal(true);
       }
-      // 有更新、有错误或正在下载：弹出更新气泡
-      else if (updateInfo?.hasUpdate || updateInfo?.errorCode || downloadStatus === 'downloading') {
-        setShowUpdateDialog(true);
-      }
     }
   }, [
     currentPage,
-    updateInfo?.hasUpdate,
-    updateInfo?.errorCode,
     downloadStatus,
-    setShowUpdateDialog,
     setShowInstallConfirmModal,
   ]);
 
@@ -2263,7 +2214,7 @@ function AppContent() {
   );
 
   // 主页面
-  const useVerticalNav = compactSingleInstanceShell || lunarLayout;
+  const useVerticalNav = compactSingleInstanceShell;
 
   return (
     <div
@@ -2331,9 +2282,7 @@ function AppContent() {
           className={`flex-1 min-h-0 flex flex-col${
             compactSingleInstanceShell
               ? ' app-main--maafgo'
-              : lunarLayout
-                ? ' app-main--lunar'
-                : ''
+              : ''
           }`}
           data-skin-slot="app-main"
           data-compact-shell={compactSingleInstanceShell ? 'true' : undefined}
@@ -2344,11 +2293,6 @@ function AppContent() {
             </nav>
           ) : (
             <TabBar />
-          )}
-
-          {/* BB迪拜：顶部 masthead（MaaFgo 单实例精简布局已整体移除顶部横幅） */}
-          {lunarSkin && !dashboardView && !singleInstanceNav && (
-            <BbDubaiMasthead mobile={isMobile} />
           )}
 
           {/* 中控台视图 */}
@@ -2384,7 +2328,6 @@ function AppContent() {
                 )}
 
                 {/* 任务列表 */}
-                {lunarSkin && <BbDubaiTaskHeading />}
                 <TaskList />
 
                 {/* 添加任务面板 */}
@@ -2448,7 +2391,6 @@ function AppContent() {
                     }}
                   >
                     {/* 任务列表 */}
-                    {lunarSkin && <BbDubaiTaskHeading />}
                     <TaskList />
 
                     {/* 添加任务面板 - 使用 grid 动画实现平滑展开/折叠 */}
@@ -2537,9 +2479,5 @@ function AppContent() {
 }
 
 export default function App() {
-  return (
-    <BuiltinSkinShell>
-      <AppContent />
-    </BuiltinSkinShell>
-  );
+  return <AppContent />;
 }

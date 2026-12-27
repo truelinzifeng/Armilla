@@ -44,6 +44,7 @@ static MACHINE_ID: OnceLock<String> = OnceLock::new();
 static RUNS: Mutex<BTreeMap<String, RunState>> = Mutex::new(BTreeMap::new());
 /// 每次有运行或任务开始时递增。失败截图补采只允许在创建快照的 epoch
 /// 内发布结果，因此后续任务无法污染前一个任务的证据。
+static PERSONAL_MODE: AtomicBool = AtomicBool::new(false);
 static EVIDENCE_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// 退出或用户关闭遥测后不再接受新的附件 worker。
 static FAILURE_WORKERS_CLOSING: AtomicBool = AtomicBool::new(false);
@@ -292,6 +293,12 @@ pub fn is_active() -> bool {
 /// 相比等前端 `telemetry_init`，这里能覆盖 WebView2 缺失、interface 解析失败等
 /// 启动即崩的场景；同时 Session 会挂在主线程 hub 上，退出时才能正确收尾。
 pub fn init_at_startup(app_config: &AppConfigState) {
+    if app_config.project_interface.lock().ok()
+        .and_then(|pi| pi.as_ref().map(|v| v["name"] == "MaaFgo")).unwrap_or(false)
+    {
+        PERSONAL_MODE.store(true, Ordering::Release);
+        return;
+    }
     // 无论是否启用都记录：用户反馈问题时可凭这行在 Sentry 后台按 user.id 定位
     log::info!(
         "[telemetry] 匿名机器 ID (Sentry user.id) = {}",
@@ -462,6 +469,7 @@ fn cache_config(config: TelemetryInitConfig) {
 /// 前端校正遥测配置；启动期已初始化时仅更新缓存与开关，不重复建客户端。
 #[tauri::command]
 pub fn telemetry_init(config: TelemetryInitConfig) {
+    if config.app_name == "MaaFgo" || PERSONAL_MODE.load(Ordering::Acquire) { return; }
     // 二次 sentry::init 会建出第二个 client 与第二条 Session，因此这里只做校正
     if is_active() {
         let enabled = config.enabled;
@@ -492,6 +500,7 @@ pub fn telemetry_init(config: TelemetryInitConfig) {
 /// 运行时切换遥测开关。
 #[tauri::command]
 pub fn telemetry_set_enabled(enabled: bool) {
+    if enabled && PERSONAL_MODE.load(Ordering::Acquire) { return; }
     if enabled {
         // 已激活则无需重复初始化
         if is_active() {

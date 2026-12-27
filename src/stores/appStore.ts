@@ -266,7 +266,7 @@ export const useAppStore = create<AppState>()(
     confirmBeforeDelete: false,
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: false,
-    helpImproveSoftware: true,
+    helpImproveSoftware: false,
     customAccents: [],
     setTheme: (theme) => {
       set({ theme });
@@ -275,6 +275,7 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUIAppearance({ theme });
     },
     setAccentColor: (accent) => {
+      if (isSingleInstanceFeatureNav(get().projectInterface)) return;
       set({ accentColor: accent });
       const { theme } = get();
       const mode = resolveThemeMode(theme);
@@ -282,6 +283,7 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUIAppearance({ accentColor: accent });
     },
     setSkinId: (skinId) => {
+      if (isSingleInstanceFeatureNav(get().projectInterface)) return;
       const normalized = normalizeBuiltinSkinId(skinId);
       set({ skinId: normalized });
       if (!isTauri()) patchWebUIAppearance({ skinId: normalized });
@@ -301,6 +303,7 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUIAppearance({ language: lang });
     },
     setBackgroundImage: (path) => {
+      if (isSingleInstanceFeatureNav(get().projectInterface)) return;
       set({ backgroundImage: path });
       if (!isTauri()) patchWebUIAppearance({ backgroundImage: path });
     },
@@ -1790,8 +1793,9 @@ export const useAppStore = create<AppState>()(
       const localAppearance = isWebUI ? loadWebUIAppearance() : null;
       const localLayout = isWebUI ? loadWebUILayout() : null;
       const effectiveTheme = localAppearance?.theme ?? config.settings.theme;
-      const effectiveAccentColor = localAppearance?.accentColor ?? configAccentColor;
-      const effectiveSkinId = normalizeBuiltinSkinId(
+      const personal = isSingleInstanceFeatureNav(get().projectInterface);
+      const effectiveAccentColor = personal ? 'deepsea' : localAppearance?.accentColor ?? configAccentColor;
+      const effectiveSkinId = personal ? 'default' : normalizeBuiltinSkinId(
         localAppearance ? localAppearance.skinId : config.settings.skinId,
       );
       const effectiveSkinReducedMotion =
@@ -1799,12 +1803,12 @@ export const useAppStore = create<AppState>()(
           ? localAppearance.skinReducedMotion
           : config.settings.skinReducedMotion) === true;
       const effectiveLanguage = localAppearance?.language ?? config.settings.language;
-      const effectiveBgImage = localAppearance
+      const effectiveBgImage = personal ? undefined : localAppearance
         ? localAppearance.backgroundImage
         : config.settings.backgroundImage;
       const effectiveBgOpacity =
         localAppearance?.backgroundOpacity ?? config.settings.backgroundOpacity ?? 50;
-      const effectiveCustomAccents = localAppearance?.customAccents ?? config.customAccents ?? [];
+      const effectiveCustomAccents = personal ? [] : localAppearance?.customAccents ?? config.customAccents ?? [];
 
       // 加载自定义强调色
       clearCustomAccents();
@@ -1829,7 +1833,7 @@ export const useAppStore = create<AppState>()(
         accentColor: effectiveAccentColor,
         skinId: effectiveSkinId,
         skinReducedMotion: effectiveSkinReducedMotion,
-        skinBbDubaiAnimated:
+        skinBbDubaiAnimated: !personal &&
           (localAppearance
             ? localAppearance.skinBbDubaiAnimated
             : config.settings.skinBbDubaiAnimated) !== false,

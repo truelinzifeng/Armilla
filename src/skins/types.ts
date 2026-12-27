@@ -10,7 +10,7 @@ export const BUILTIN_SKIN_IDS = [
 
 export type BuiltinSkinId = (typeof BUILTIN_SKIN_IDS)[number];
 
-export const DEFAULT_BUILTIN_SKIN_ID: BuiltinSkinId = 'bb-dubai-purple';
+export const DEFAULT_BUILTIN_SKIN_ID: BuiltinSkinId = 'default';
 
 // The blue theme keeps its original saved ID when its display name changes.
 export const lunarSkinNames = {

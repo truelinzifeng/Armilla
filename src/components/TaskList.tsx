@@ -65,7 +65,6 @@ import { toast } from 'sonner';
 import clsx from 'clsx';
 import { getAllMxuSpecialTasks, getAllMxuSpecialTasksOptions } from '@/types/specialTasks.ts';
 import { taskCollisionDetection } from '@/utils/taskSorting';
-import { BuiltinSkinDecor } from './skins/BuiltinSkinDecor';
 
 /** 单个预设卡片 */
 function PresetCard({ preset, onApply }: { preset: PresetItem; onApply: () => void }) {
@@ -628,7 +627,6 @@ export function TaskList() {
           {hasPresets ? (
             <>
               <PresetSelector instanceId={instance.id} presets={presets} />
-              <BuiltinSkinDecor slot="tasks" />
             </>
           ) : (
             <div
@@ -642,7 +640,6 @@ export function TaskList() {
               <p className="text-sm">{t('taskList.noTasks')}</p>
               <p className="text-xs">{t('taskList.dragToReorder')}</p>
               <ImportConfigButton instanceId={instance.id} />
-              <BuiltinSkinDecor slot="tasks" />
             </div>
           )}
         </div>
@@ -736,7 +733,6 @@ export function TaskList() {
             </SortableContext>
           </DndContext>
         </div>
-        <BuiltinSkinDecor slot="tasks" />
       </div>
       {menuState.isOpen && (
         <ContextMenu items={menuState.items} position={menuState.position} onClose={hideMenu} />

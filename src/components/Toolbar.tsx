@@ -1,6 +1,5 @@
 import { stampFarmingRun } from '@/utils/farmingProgressTracker';
 import { getControllerDisplayOptions } from '@/utils/controllerDisplay';
-import { useIsMobile } from '@/hooks/useIsMobile';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,7 +13,6 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
-import { isLunarSkin } from '@/skins/types';
 import { isTaskCompatible } from '@/stores/helpers';
 import { maaService, controllerErrorMessage } from '@/services/maaService';
 import { preservesTaskRun } from '@/utils/taskErrors';
@@ -66,9 +64,6 @@ import { getInterfaceLangKey } from '@/i18n';
 import { PermissionModal } from './toolbar/PermissionModal';
 import { ScheduleButton } from './toolbar/ScheduleButton';
 import { toast } from 'sonner';
-import { BuiltinSkinCompanion } from './skins/BuiltinSkinCompanion';
-import { BbDubaiEditorShortcut } from './skins/BbDubaiEditorShortcut';
-import { useHasBattleEditor } from './skins/useBattleEditor';
 import {
   startGlobalCallbackListener,
   waitForCtrlResult,
@@ -195,10 +190,8 @@ type AutoConnectPhase = 'idle' | 'searching' | 'connecting' | 'loading_resource'
 
 export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarProps) {
   const { t } = useTranslation();
-  const isMobile = useIsMobile();
   const {
     getActiveInstance,
-    currentPage,
     selectAllTasks,
     collapseAllTasks,
     updateInstance,
@@ -234,13 +227,11 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
     // MaaFramework 版本
     maaVersion,
     // 皮肤
-    skinId,
     // 单实例功能导航
     activeFeaturePage,
     setRunningFeaturePage,
   } = useAppStore();
 
-  const hasBattleEditor = useHasBattleEditor();
 
   const [isStarting, setIsStarting] = useState(false);
   const [isStopping, setIsStopping] = useState(false);
@@ -2186,10 +2177,6 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
 
       {/* 右侧执行按钮组 */}
       <div className="flex items-center gap-2 relative">
-        {currentPage === 'main' && <BuiltinSkinCompanion />}
-        {isMobile && isLunarSkin(skinId) && hasBattleEditor && isTauri() && (
-          <BbDubaiEditorShortcut />
-        )}
         {/* 定时执行按钮和状态气泡（个人单实例模式下彻底关闭） */}
         {!singleInstanceNav && (
           <ScheduleButton

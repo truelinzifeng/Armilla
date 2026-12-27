@@ -1,4 +1,3 @@
-import { BuiltinSkinDecor } from './skins/BuiltinSkinDecor';
 import {
   Fragment,
   useRef,
@@ -324,7 +323,6 @@ export function LogsPanel({
               </button>
             ))}
           </span>
-          <BuiltinSkinDecor slot="logs" />
         </span>
         <div className="flex items-center gap-1.5">
           {view === 'bugs' ? null : view === 'history' ? (

@@ -450,7 +450,7 @@ html.dark [data-maafgo-shell='true'] {
 
 .app-main--maafgo [data-feature-nav='true'] [data-skin-slot='tabs-tools'] {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   place-items: center;
   gap: 4px;
   padding: 10px 6px 2px;

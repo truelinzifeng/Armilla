@@ -13,15 +13,47 @@ function Assert-PrivateFolder($dir) {
 }
 try {
     Assert-PrivateFolder $out
-    $tool = Join-Path $out.FullName 'Chaldea\start.cmd'
-    if (Test-Path -LiteralPath $tool -PathType Leaf) {
-        Assert-PrivateFolder (Get-Item -LiteralPath (Split-Path $tool))
-        if ((Get-Item -LiteralPath $tool).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Invalid tool" }
-        $yes = [Windows.Forms.MessageBox]::Show("启动你安装的本地工具？`n$tool`n请将 MuMu 12 的 toplogin 导出到此窗口打开的文件夹。", "Asterloop", "YesNo")
+    $guide = 'https://docs.chaldea.center/zh/guide/import_https/mitmproxy_mumu12'
+    $login = '请在模拟器重启 FGO，从标题界面重新登录才能捕获 toplogin。'
+    $tool = $null
+    # Only inspect local bundles in this private output directory and its immediate children.
+    $folders = @($out) + @(Get-ChildItem -LiteralPath $out.FullName -Directory | Where-Object {
+        -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    })
+    foreach ($folder in $folders) {
+        $run = Join-Path $folder.FullName 'run.bat'
+        $cap = Join-Path $folder.FullName 'fgo_cap.py'
+        $start = Join-Path $folder.FullName 'start.cmd'
+        if ((Test-Path -LiteralPath $run -PathType Leaf) -and (Test-Path -LiteralPath $cap -PathType Leaf) -and
+            -not ((Get-Item -LiteralPath $cap).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            $tool = $run
+        } elseif ($folder.Name -eq 'Chaldea' -and (Test-Path -LiteralPath $start -PathType Leaf)) {
+            $tool = $start
+        } else { continue }
+        Assert-PrivateFolder $folder
+        if ((Get-Item -LiteralPath $tool).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid tool' }
+        break
+    }
+    if ($tool) {
+        $yes = [Windows.Forms.MessageBox]::Show("确认来源可信后再启动本机工具。`n$tool`n$login`n是否启动？", "星回 · MuMu 12", "YesNo")
         if ($yes -eq "Yes") { Start-Process -FilePath $tool -WorkingDirectory (Split-Path $tool) }
+        $hint = "请将登录响应导出至已打开的本机目录。"
+    } else {
+        $hint = "未检测到 Chaldea MuMu 12 工具。请按文档配置环境，将完整工具包解压到输出目录下的 Chaldea 文件夹，或在星回抓包设置中另选本机程序。"
     }
     Start-Process -FilePath explorer.exe -ArgumentList ('"' + $out.FullName + '"')
-    $choose = [Windows.Forms.MessageBox]::Show("请用本机 Chaldea / MuMu 12 工具导出 toplogin。若未安装，可将可信工具整套放入输出目录下的 Chaldea 文件夹（入口 start.cmd），或在星回中另选程序。`n`n已导出到当前目录时，直接回到星回导入最新文件。是否从其他本机目录选择已有文件？", "星回 · toplogin", "YesNo")
+    $latest = Get-ChildItem -LiteralPath $out.FullName -File | Where-Object {
+        ($_.Name -match '^toplogin[^.]*$|\.(json|txt|toplogin)$') -and
+        $_.Length -gt 0 -and $_.Length -le 64MB -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    } | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $status = if ($latest) {
+        "检测到候选文件（$($latest.LastWriteTime)）。请核对时间，确认是本次登录响应后回到星回导入最新文件。"
+    } else {
+        "尚未检测到输出文件。完成登录后请回到星回点击「导入目录中最新抓包文件」。"
+    }
+    $message = "$hint`n$login`n$status`n操作文档 $guide"
+    Write-Host $message
+    $choose = [Windows.Forms.MessageBox]::Show("$message`n`n是否从其他本机目录选择已导出的文件？", "星回 · toplogin", "YesNo")
     if ($choose -ne "Yes") { exit 0 }
     $pick = New-Object Windows.Forms.OpenFileDialog
     $pick.Filter = "toplogin|toplogin*;*.json;*.txt;*.toplogin"

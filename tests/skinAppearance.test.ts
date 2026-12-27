@@ -76,10 +76,10 @@ async function harness(desktop: boolean) {
   };
 }
 
-test('desktop defaults to BB Dubai and preserves saved skin choices', async () => {
+test('desktop defaults to neutral and preserves saved skin choices', async () => {
   const h = await harness(true);
   try {
-    assert.equal(h.store.useAppStore.getState().skinId, 'bb-dubai-purple');
+    assert.equal(h.store.useAppStore.getState().skinId, 'default');
     h.data.set(appearanceKey, JSON.stringify({ skinId: 'deepseek', skinReducedMotion: false }));
     const untouchedBrowserPreferences = h.data.get(appearanceKey);
     h.store.useAppStore
@@ -105,7 +105,7 @@ test('desktop defaults to BB Dubai and preserves saved skin choices', async () =
     assert.equal(h.data.get(appearanceKey), untouchedBrowserPreferences);
 
     h.store.useAppStore.getState().importConfig(config());
-    assert.equal(h.store.useAppStore.getState().skinId, 'bb-dubai-purple');
+    assert.equal(h.store.useAppStore.getState().skinId, 'default');
     assert.equal(h.store.useAppStore.getState().skinReducedMotion, false);
     assert.equal(h.store.useAppStore.getState().skinBbDubaiAnimated, true);
     h.store.useAppStore.getState().importConfig(config({ skinId: 'default' }));
@@ -195,9 +195,9 @@ test('WebUI skin preferences remain local when saving unrelated backend configur
     assert.equal(h.store.useAppStore.getState().skinReducedMotion, true);
     const legacySaved = h.store.captureConfigForDraft();
     assert.ok(legacySaved);
-    assert.equal(legacySaved.settings.skinId, 'bb-dubai-purple');
+    assert.equal(legacySaved.settings.skinId, 'default');
     assert.equal(legacySaved.settings.skinReducedMotion, false);
-    assert.equal(h.appearance.getBackendAppearance().skinId, 'bb-dubai-purple');
+    assert.equal(h.appearance.getBackendAppearance().skinId, 'default');
     assert.equal(h.appearance.getBackendAppearance().skinReducedMotion, false);
   } finally {
     await h.close();
@@ -208,7 +208,7 @@ test('WebUI appearance storage restores skin choices and normalizes old or inval
   const h = await harness(false);
   try {
     h.store.useAppStore.getState().importConfig(config());
-    assert.equal(h.store.useAppStore.getState().skinId, 'bb-dubai-purple');
+    assert.equal(h.store.useAppStore.getState().skinId, 'default');
     h.appearance.patchWebUIAppearance({ skinId: 'deepseek', skinReducedMotion: true });
     const saved = h.appearance.loadWebUIAppearance();
     assert.equal(saved?.skinId, 'deepseek');
@@ -218,12 +218,12 @@ test('WebUI appearance storage restores skin choices and normalizes old or inval
     assert.equal(h.appearance.loadWebUIAppearance()?.skinReducedMotion, true);
 
     h.data.set(appearanceKey, JSON.stringify({ theme: 'dark' }));
-    assert.equal(h.appearance.loadWebUIAppearance()?.skinId, 'bb-dubai-purple');
+    assert.equal(h.appearance.loadWebUIAppearance()?.skinId, 'default');
     assert.equal(h.appearance.loadWebUIAppearance()?.skinReducedMotion, false);
     h.store.useAppStore
       .getState()
       .importConfig(config({ skinId: 'deepseek', skinReducedMotion: true }));
-    assert.equal(h.store.useAppStore.getState().skinId, 'bb-dubai-purple');
+    assert.equal(h.store.useAppStore.getState().skinId, 'default');
     assert.equal(h.store.useAppStore.getState().skinReducedMotion, false);
 
     h.data.set(
@@ -326,6 +326,22 @@ test('the first local skin edit preserves inherited appearance on reload, includ
     assert.equal(oldBackendDefaults.backgroundOpacity, 50);
     assert.equal(oldBackendDefaults.skinId, 'naiwa');
     assert.equal(oldBackendDefaults.skinReducedMotion, false);
+  } finally {
+    await h.close();
+  }
+});
+
+test('MaaFgo ignores legacy skin, background, accent and telemetry preferences', async () => {
+  const h = await harness(true);
+  try {
+    const state = h.store.useAppStore.getState;
+    state().setProjectInterface({ ...project, name: 'MaaFgo' });
+    state().importConfig(config({ skinId: 'bb-dubai', backgroundImage: 'old.png', helpImproveSoftware: true }));
+    state().setSkinId('naiwa');
+    assert.equal(state().skinId, 'default');
+    assert.equal(state().backgroundImage, undefined);
+    assert.equal(state().accentColor, 'deepsea');
+    assert.equal(state().helpImproveSoftware, false);
   } finally {
     await h.close();
   }

@@ -134,6 +134,8 @@ class _FakeFinaleContext:
             "quest_list": {"主线-列表后退", "终章-目标行"},
             "finale_map": {"地图导航-终章确认地图"},
             "unknown": set(),
+            "ordinary": {"连续出击_继续", "关闭连续出击"},
+            "settlement": {"作战成功_结束战斗"},
         }
         return _FakeReco(hit=(node_name in mapping.get(image, set())))
 
@@ -149,7 +151,12 @@ class _FakeFinaleContext:
             self._hits[entry] = self._hits.get(entry, 0) + 1
             return _FakeDetail(entry, _FakeStatus(True))
 
+        if entry in ("星回-关闭普通连续出击", "作战成功_结束战斗"):
+            assert pipeline_override[entry]["next"] == []
+            return _FakeDetail(entry, _FakeStatus(True))
         if entry == "回主界面":
+            assert not pipeline_override["主界面判断-返回"]["enabled"]
+            assert not pipeline_override["有弹窗返回"]["enabled"]
             self.home_attempts += 1
             if (
                 self._home_succeeds_on_attempt is not None
@@ -192,6 +199,13 @@ def test_return_home_slow_transition_recovers_and_sells_once(finale_inventory):
         stages = [e["stage"] for e in ctx.stage_events]
         for expected_stage in ("返回主界面", "确认无弹窗", "变还开始", "变还完成", "回关", "助战"):
             assert expected_stage in stages, f"Missing stage {expected_stage} in {stages}"
+        ctx = _FakeFinaleContext(
+            ["unknown", "unknown", "settlement", "ordinary", "main_ui"],
+            home_succeeds_on_attempt=1,
+        )
+        assert finale_inventory.recover(ctx)
+        assert ctx.step_calls[:2] == ["作战成功_结束战斗", "星回-关闭普通连续出击"]
+        assert ctx.sell_calls == 1 and "连续出击_继续" not in ctx.step_calls
         print("[PASS] 场景 A：连续出击弹窗 + 终章地图 + 转场慢一拍可安全恢复，仅变还 1 批并回关")
     finally:
         finale_inventory.time.sleep = orig_sleep
@@ -217,6 +231,10 @@ def test_unknown_screen_stops_safely_without_selling(finale_inventory):
         failed = [e for e in ctx.stage_events if e.get("status") == "failed"]
         assert failed and failed[-1].get("error_code") == "FINALE_RETURN_HOME_FAILED"
         assert "未知画面" in failed[-1].get("detail", "")
+        import numpy as np
+        finale_inventory._save_home_failure(np.zeros((8, 8, 3), dtype=np.uint8))
+        images = list(pathlib.Path("debug/screencap").glob("finale_return_home_*.png"))
+        assert len(images) == 1 and images[0].stat().st_size > 0
         print("[PASS] 场景 B：未知画面超时安全停止、严禁乱点且严禁出售种火")
     finally:
         finale_inventory.time.sleep = orig_sleep
@@ -458,7 +476,9 @@ def main() -> int:
         from battle.runtime import bond_stop_state
 
         test_return_home_slow_transition_recovers_and_sells_once(finale_inventory)
-        test_unknown_screen_stops_safely_without_selling(finale_inventory)
+        from contextlib import chdir
+        with chdir(tmp_dir):
+            test_unknown_screen_stops_safely_without_selling(finale_inventory)
         test_single_ownership_native_bond_rotation_overridden(auto_battle_repeat_action)
         test_bond_priority_reliable_narrowing(bond_priority, bond_stop_state)
         test_rotation_edit_layout_cache_and_invalidation(bond_rotation_action)

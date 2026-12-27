@@ -4,7 +4,7 @@ import { resolveThemeMode } from '@/themes';
 import {
   Plus,
   X,
-  Settings,
+  Info,
   Sun,
   Moon,
   Check,
@@ -23,7 +23,6 @@ import {
   ChevronsDown,
   PanelRightClose,
   PanelBottomClose,
-  Bell,
   History,
   Share2,
   FileText,
@@ -59,11 +58,6 @@ type CloseConfirmData =
   | { type: 'multi'; ids: string[] }
   | null;
 
-const LazyUpdatePanel = lazy(async () => {
-  const module = await import('./UpdatePanel');
-  return { default: module.UpdatePanel };
-});
-
 const LazyRecentlyClosedPanel = lazy(async () => {
   const module = await import('./RecentlyClosedPanel');
   return { default: module.RecentlyClosedPanel };
@@ -97,7 +91,6 @@ export function TabBar({
     });
   }, []);
   const tabRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const bellButtonRef = useRef<HTMLButtonElement>(null);
   const recentlyClosedButtonRef = useRef<HTMLButtonElement>(null);
 
   const {
@@ -116,11 +109,7 @@ export function TabBar({
     language,
     dashboardView,
     toggleDashboardView,
-    updateInfo,
     recentlyClosed,
-    downloadStatus,
-    showUpdateDialog,
-    setShowUpdateDialog,
     animatingTabIds,
     closingTabIds,
     removeAnimatingTabId,
@@ -146,15 +135,11 @@ export function TabBar({
   } = useAppStore();
 
   const singleInstanceNav = isSingleInstanceFeatureNav(projectInterface);
-  const hasAnyBellNotice = Boolean(
-    asterloopUpdate.hasUpdate || asterloopUpdate.stagedVersion || updateInfo?.hasUpdate,
+  const hasUpdate = Boolean(
+    asterloopUpdate.hasUpdate || asterloopUpdate.stagedVersion,
   );
   const activeInstance = instances.find((i) => i.id === activeInstanceId) ?? instances[0];
   const isAnyRunning = Boolean(activeInstance?.isRunning);
-
-  // 使用全局状态控制更新面板显示
-  const showUpdatePanel = showUpdateDialog;
-  const setShowUpdatePanel = setShowUpdateDialog;
 
   const { state: menuState, showAt: showMenuAt, hide: hideMenu } = useContextMenu();
 
@@ -469,9 +454,6 @@ export function TabBar({
       .map((key) => libraryByKey.get(key))
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
 
-    // 个人模式下左下角常驻只读上游公告入口（仅当上游公告版本高于本机业务版本时显示提示点）
-    const hasUpdateBadge = true;
-
     const activeId = activeInstance?.id ?? '';
     const connStatus = activeId ? instanceConnectionStatus[activeId] : undefined;
     const connError = activeId ? instanceConnectionError[activeId] : null;
@@ -716,45 +698,7 @@ export function TabBar({
           </div>
         )}
 
-        {/* 底部/右侧精简工具区：仅保留更新铃铛、明暗切换与设置（均匀排布；故障改为独立居中弹窗与任务栏提醒） */}
         <div data-skin-slot="tabs-tools" className="flex items-center gap-1 px-2">
-          {hasUpdateBadge && (
-            <button
-              ref={bellButtonRef}
-              type="button"
-              data-testid="nav-update-btn"
-              onClick={() => {
-                setUtilityPanel(null);
-                setShowUpdatePanel(!showUpdatePanel);
-              }}
-              className={clsx(
-                'relative p-2 rounded-md transition-colors cursor-pointer',
-                showUpdatePanel ? 'bg-accent/10' : 'hover:bg-bg-hover',
-              )}
-              title={
-                asterloopUpdate.stagedVersion
-                  ? `星回 v${asterloopUpdate.stagedVersion} 已就绪，退出后自动更新`
-                  : asterloopUpdate.hasUpdate
-                    ? `发现星回新版 v${asterloopUpdate.latestVersion}`
-                    : updateInfo?.hasUpdate
-                      ? `MaaFgo 上游新公告：${updateInfo.versionName}（只读）`
-                      : '星回更新与 MaaFgo 公告'
-              }
-            >
-              <Bell
-                className={clsx(
-                  'w-4 h-4',
-                  hasAnyBellNotice ? 'text-accent' : 'text-text-secondary',
-                )}
-              />
-              {!showUpdatePanel && hasAnyBellNotice && (
-                <span
-                  className="absolute top-1 right-1 w-2 h-2 rounded-full bg-accent"
-                />
-              )}
-            </button>
-          )}
-
           <button
             type="button"
             data-testid="nav-theme-btn"
@@ -780,19 +724,14 @@ export function TabBar({
               setUtilityPanel(null);
               setCurrentPage('settings');
             }}
-            className="p-2 rounded-md hover:bg-bg-hover transition-colors cursor-pointer"
-            title={t('titleBar.settings')}
+            className="relative p-2 rounded-md hover:bg-bg-hover transition-colors cursor-pointer"
+            aria-label={t(hasUpdate ? 'info.updateAvailable' : 'info.title')}
+            title={t('info.title')}
           >
-            <Settings className="w-4 h-4 text-text-secondary" />
+            <Info className="w-4 h-4 text-text-secondary" />
+            {hasUpdate && <span data-testid="info-update-dot" className="absolute top-1 right-1 h-2 w-2 rounded-full bg-red-500" />}
           </button>
         </div>
-
-        {/* 更新面板 */}
-        {showUpdatePanel && (
-          <Suspense fallback={null}>
-            <LazyUpdatePanel onClose={() => setShowUpdatePanel(false)} anchorRef={bellButtonRef} />
-          </Suspense>
-        )}
 
         {/* 应用内编辑器存在未保存修改时，切换功能页前二次确认 */}
         <ConfirmDialog
@@ -976,42 +915,6 @@ export function TabBar({
 
       {/* 工具按钮 */}
       <div data-skin-slot="tabs-tools" className="flex items-center gap-1 px-2">
-        {/* 更新通知图标 - 有更新、正在下载或有错误时显示 */}
-        {(updateInfo?.hasUpdate || updateInfo?.errorCode || downloadStatus === 'downloading') && (
-          <button
-            ref={bellButtonRef}
-            onClick={() => setShowUpdatePanel(!showUpdatePanel)}
-            className={clsx(
-              'relative p-2 rounded-md transition-colors',
-              showUpdatePanel ? 'bg-accent/10' : 'hover:bg-bg-hover',
-            )}
-            title={
-              updateInfo?.hasUpdate
-                ? t('mirrorChyan.newVersion')
-                : updateInfo?.errorCode
-                  ? t('mirrorChyan.checkFailed')
-                  : t('mirrorChyan.newVersion')
-            }
-          >
-            <Bell
-              className={clsx(
-                'w-4 h-4',
-                // 有错误码时用 warning 色，否则用 accent 色
-                updateInfo?.errorCode ? 'text-warning' : 'text-accent',
-                !showUpdatePanel && 'animate-bell-shake',
-              )}
-            />
-            {!showUpdatePanel && (
-              <span
-                className={clsx(
-                  'absolute top-1 right-1 w-2 h-2 rounded-full animate-pulse',
-                  // 有更新用 error 色（紧急），仅有错误用 warning 色（提示）
-                  updateInfo?.hasUpdate ? 'bg-error' : 'bg-warning',
-                )}
-              />
-            )}
-          </button>
-        )}
         {/* 最近关闭按钮 - 仅在有记录时显示 */}
         {recentlyClosed.length > 0 && (
           <button
@@ -1054,22 +957,15 @@ export function TabBar({
         <button
           onClick={() => setCurrentPage('settings')}
           className="p-2 rounded-md hover:bg-bg-hover transition-colors"
-          title={t('titleBar.settings')}
+          title={t('info.title')}
         >
-          <Settings className="w-4 h-4 text-text-secondary" />
+          <Info className="w-4 h-4 text-text-secondary" />
         </button>
       </div>
 
       {/* 右键菜单 */}
       {menuState.isOpen && (
         <ContextMenu items={menuState.items} position={menuState.position} onClose={hideMenu} />
-      )}
-
-      {/* 更新面板 */}
-      {showUpdatePanel && (
-        <Suspense fallback={null}>
-          <LazyUpdatePanel onClose={() => setShowUpdatePanel(false)} anchorRef={bellButtonRef} />
-        </Suspense>
       )}
 
       {/* 最近关闭面板 */}

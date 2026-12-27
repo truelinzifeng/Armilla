@@ -50,7 +50,10 @@ function Library({ region }: { region: GameDataRegion }) {
   useEffect(() => {
     if (!desktop) return;
     void accountTools('read')
-      .then(paths => { setTools(paths); if (!paths.script) setSettings(true); })
+      .then((paths) => {
+        setTools(paths);
+        if (!paths.script) setSettings(true);
+      })
       .catch(() => setMessage(t('account.toolError')));
     void loadBattleCatalog(region).then(setCatalog);
   }, [desktop, region, t]);
@@ -248,6 +251,26 @@ function Library({ region }: { region: GameDataRegion }) {
               <p className="mt-2 text-xs text-text-muted">{t('account.privacy')}</p>
             </section>
           )}
+          <details className="mg-card px-4 py-3 text-sm">
+            <summary className="cursor-pointer font-medium">{t('account.how')}</summary>
+            <ol className="my-3 pl-5 list-decimal space-y-2 text-text-secondary">
+              {['step1', 'step2', 'step3', 'step4'].map((key) => (
+                <li key={key}>{t('account.' + key)}</li>
+              ))}
+            </ol>
+            <button
+              className="mg-btn mg-btn--ghost mg-btn--sm"
+              disabled={!desktop}
+              onClick={() =>
+                void openUrl(
+                  'https://docs.chaldea.center/zh/guide/import_https/mitmproxy_mumu12',
+                ).catch(() => setMessage(t('account.openError')))
+              }
+            >
+              <ExternalLink size={14} />
+              {t('account.docs')}
+            </button>
+          </details>
         </div>
       }
     />

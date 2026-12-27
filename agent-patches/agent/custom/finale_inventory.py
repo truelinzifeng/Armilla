@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
+from pathlib import Path
 
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
@@ -55,9 +57,6 @@ _NAVIGATION = (
 # 已知可安全返回画面的有界参数（严禁无限重试）
 _HOME_TOTAL_DEADLINE_S = 45.0
 _HOME_MAX_SCREEN_STEPS = 4
-_HOME_MAX_BACK_HITS = 8
-_HOME_BACK_POST_DELAY_MS = 1200
-_HOME_POPUP_BACK_POST_DELAY_MS = 900
 _HOME_PIPELINE_TIMEOUT_MS = 25000
 _SAFE_RECLOSE_MAX = 2
 
@@ -178,8 +177,6 @@ def _identify_known_screen(context, image) -> str:
     """只识别明确有上游锚点的画面；无法确认一律返回 'unknown'，绝不猜测或乱点。"""
     if image is None:
         return "unobserved"
-    if _reco_hit(context, "主界面判断-main-ui", image):
-        return "main_ui"
     if _reco_hit(context, "终章-仓满关闭按钮", image) and (
         _reco_hit(context, "终章-从者仓满模板", image)
         or _reco_hit(context, "终章-从者仓满提示文字", image)
@@ -189,6 +186,12 @@ def _identify_known_screen(context, image) -> str:
         context, "结算-最终场连续出击关闭", image
     ):
         return "continuous_dialog"
+    if _reco_hit(context, "连续出击_继续", image) and _reco_hit(context, "关闭连续出击", image):
+        return "normal_continuous"
+    if _reco_hit(context, "作战成功_结束战斗", image):
+        return "settlement"
+    if _reco_hit(context, "主界面判断-main-ui", image):
+        return "main_ui"
     if _reco_hit(context, "助战选择-界面标题锚点", image) and _reco_hit(
         context, "主线-列表后退", image
     ):
@@ -244,18 +247,23 @@ def _try_safe_step_from_known_screen(context, screen: str, reclose_count: int) -
         ok = bool(detail and detail.status.succeeded and not context.tasker.stopping)
         return ok, reclose_count + 1
 
-    if screen == "continuous_dialog" and _node_exists(context, "结算-最终场连续出击关闭"):
-        # 只点左侧「关闭」，绝不点右侧「继续」
-        detail = context.run_task(
-            "结算-最终场连续出击关闭",
-            pipeline_override={
-                "结算-最终场连续出击关闭": {
-                    "post_delay": 900,
-                    "next": [],
-                    "on_error": [],
-                }
-            },
-        )
+    # Never dispatch 连续出击_继续. Match the left close button and the right
+    # continue marker together again on the action frame, not a cached coordinate.
+    if screen in ("continuous_dialog", "normal_continuous", "settlement"):
+        node = {"continuous_dialog": "结算-最终场连续出击关闭",
+                "normal_continuous": "星回-关闭普通连续出击",
+                "settlement": "作战成功_结束战斗"}[screen]
+        step = {"post_delay": 900, "next": [], "on_error": [], "timeout": 2500}
+        if screen == "normal_continuous":
+            step.update({
+                "recognition": {"type": "And", "param": {"all_of": [
+                    "连续出击_继续", {"recognition": {"type": "TemplateMatch", "param": {
+                        "template": "close_botton.png", "threshold": 0.85, "roi": [245, 455, 390, 230],
+                    }}},
+                ], "box_index": 1}},
+                "action": {"type": "Click"},
+            })
+        detail = context.run_task(node, pipeline_override={node: step})
         return bool(detail and detail.status.succeeded and not context.tasker.stopping), reclose_count
 
     if screen in ("support_select", "formation_confirm", "quest_list") and _node_exists(
@@ -311,6 +319,34 @@ def _try_safe_step_from_known_screen(context, screen: str, reclose_count: int) -
     return False, reclose_count
 
 
+def _await_transition(context, screen, deadline):
+    for _ in range(4):
+        if screen != "unknown" or context.tasker.stopping or time.monotonic() + 0.5 > deadline:
+            break
+        time.sleep(0.5)
+        if context.tasker.stopping:
+            break
+        screen = _identify_known_screen(context, _fresh_frame(context))
+    return screen
+
+
+def _save_home_failure(frame):
+    if frame is None:
+        mfaalog.warning("[终章] 末帧不可用，未能留图。")
+        return
+    try:
+        import cv2
+        path = Path("debug/screencap") / datetime.now().strftime("finale_return_home_%Y%m%d_%H%M%S_%f.png")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ok, png = cv2.imencode(".png", frame)
+        if not ok:
+            raise ValueError("png")
+        png.tofile(str(path))
+        mfaalog.warning(f"[终章] FINALE_RETURN_HOME_FAILED 末帧已保存到 {path.as_posix()}")
+    except Exception as exc:
+        mfaalog.warning(f"[终章] 末帧保存失败（{type(exc).__name__}），请检查可用空间。")
+
+
 def _return_home_safely(context) -> bool:
     """带新帧确认、已知画面安全返回、明确时限与有限重试的回主界面流程。"""
     t0 = time.monotonic()
@@ -345,6 +381,7 @@ def _return_home_safely(context) -> bool:
             last_screen = _wait_until_screen_leaves(context, "fullbox_popup", 1.2)
 
         for _ in range(_HOME_MAX_SCREEN_STEPS):
+            last_screen = _await_transition(context, last_screen, deadline)
             if context.tasker.stopping or time.monotonic() >= deadline:
                 break
             if last_screen in ("main_ui", "unknown", "unobserved"):
@@ -360,18 +397,10 @@ def _return_home_safely(context) -> bool:
             mfaalog.info(f"[终章] 满仓回主界面安全步骤: {last_screen} -> {next_screen}")
             last_screen = next_screen
 
-    # 2. 复用上游「回主界面 -> 无弹窗」（有界返回 + 放宽单步转场等待，防止慢转场烧光 max_hit）
+    # 上游两个返回节点均无识别条件。只等待有锚点的主界面和无弹窗确认。
     home_override = {
-        "主界面判断-返回": {
-            "max_hit": _HOME_MAX_BACK_HITS,
-            "post_delay": _HOME_BACK_POST_DELAY_MS,
-            "post_wait_freezes": 500,
-        },
-        "有弹窗返回": {
-            "max_hit": 6,
-            "post_delay": _HOME_POPUP_BACK_POST_DELAY_MS,
-            "post_wait_freezes": 500,
-        },
+        "主界面判断-返回": {"enabled": False},
+        "有弹窗返回": {"enabled": False},
         "回主界面": {"timeout": _HOME_PIPELINE_TIMEOUT_MS, "on_error": []},
         "其他异常": {"next": []},
     }
@@ -398,6 +427,10 @@ def _return_home_safely(context) -> bool:
                     last_screen = _wait_until_screen_leaves(context, last_screen, 4.0)
             retries += 1
 
+        if context.tasker.stopping or time.monotonic() >= deadline:
+            break
+        home_override["回主界面"]["timeout"] = max(1, min(
+            _HOME_PIPELINE_TIMEOUT_MS, int((deadline - time.monotonic()) * 1000)))
         _reset(context, *_HOME)
         if _run(context, "回主界面", "无弹窗", home_override):
             dur_ms = int((time.monotonic() - t0) * 1000)
@@ -417,6 +450,9 @@ def _return_home_safely(context) -> bool:
     final_frame = _fresh_frame(context)
     if final_frame is not None:
         last_screen = _identify_known_screen(context, final_frame)
+    if context.tasker.stopping:
+        return False
+    _save_home_failure(final_frame if final_frame is not None else frame)
     screen_desc = "未知画面" if last_screen in ("unknown", "unobserved") else last_screen
     _emit_stage(
         context,
@@ -521,8 +557,9 @@ def recover(context):
             raise ValueError("无法确定仓满后的操作。请重新选择「终章」中的「从者背包满时」。")
         ctx = context.clone()
         if not ctx.override_pipeline({
-            "主界面判断-返回": {"max_hit": _HOME_MAX_BACK_HITS, "post_delay": _HOME_BACK_POST_DELAY_MS},
-            "有弹窗返回": {"max_hit": 6, "post_delay": _HOME_POPUP_BACK_POST_DELAY_MS},
+            # 整理后地图导航仍需从商店退出。仅交接后的回主界面子任务禁用无条件返回。
+            "主界面判断-返回": {"max_hit": 8, "post_delay": 1200},
+            "有弹窗返回": {"max_hit": 6, "post_delay": 900},
             "回主界面": {"timeout": _HOME_PIPELINE_TIMEOUT_MS, "on_error": []},
             "其他异常": {"next": []},
         }):

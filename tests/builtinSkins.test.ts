@@ -9,10 +9,10 @@ import zhTW from '../src/i18n/locales/zh-TW.ts';
 import jaJP from '../src/i18n/locales/ja-JP.ts';
 import koKR from '../src/i18n/locales/ko-KR.ts';
 
-test('missing skin selections use BB Dubai and unrecognized IDs fall back to the standard interface', () => {
+test('missing skin selections use the neutral default and unrecognized IDs fall back to the standard interface', () => {
   for (const id of BUILTIN_SKIN_IDS) assert.equal(normalizeBuiltinSkinId(id), id);
-  assert.equal(normalizeBuiltinSkinId(undefined), 'bb-dubai-purple');
-  assert.equal(normalizeBuiltinSkinId(null), 'bb-dubai-purple');
+  assert.equal(normalizeBuiltinSkinId(undefined), 'default');
+  assert.equal(normalizeBuiltinSkinId(null), 'default');
   for (const value of [
     '',
     false,
