@@ -225,7 +225,7 @@ pub struct ClientBugEventInput {
     pub is_test_data: Option<bool>,
 }
 
-const FARMING_STALL_SECS: u64 = 8 * 60;
+const FARMING_STALL_SECS: u64 = 3 * 60;
 
 // Only a stamped repeat run owns a watchdog. No persisted IDs or timer-based wins.
 struct FarmingWatch {
@@ -1689,6 +1689,8 @@ impl BugReportManager {
         self.watch.as_ref()?;
         let run = self.state.active_run.as_ref()?;
         if run.manual_stop_requested || run.bond_goal_stopped
+            || (run.waiting_for_support && run.last_recognition_mono
+                .is_some_and(|t| t.elapsed().as_secs() < FARMING_STALL_SECS))
             || run.last_distinct_progress_mono?.elapsed().as_secs() < FARMING_STALL_SECS
         {
             return None;
@@ -2005,7 +2007,7 @@ pub(super) fn claim_stall(instance: &str, id: &str, root: i64) -> bool {
     mgr.stop_farming("FARMING_STALL", "周回无进展", STALL_REASON).is_some()
 }
 
-const STALL_REASON: &str = "周回连续 8 分钟无有效进展，疑似游戏卡死或弹窗阻塞。";
+const STALL_REASON: &str = "周回连续 3 分钟无有效进展，疑似游戏卡死或弹窗阻塞。";
 
 pub(super) fn notify_stall(app: &tauri::AppHandle) {
     emit_updated(Some(app), &get_state_impl());
@@ -2495,9 +2497,17 @@ mod tests {
             m.state.active_run.as_mut().unwrap().last_distinct_progress_mono =
                 Some(Instant::now() - Duration::from_secs(secs));
         };
-        age(&mut mgr, 479);
+        age(&mut mgr, 179);
         assert!(mgr.due_farming_run().is_none() && mgr.check_suspected_stall().is_none());
-        age(&mut mgr, 481);
+        age(&mut mgr, 180);
+        mgr.state.active_run.as_mut().unwrap().waiting_for_support = true;
+        mgr.handle_maa_event("i", "Node.Recognition.Failed", "{}");
+        assert!(mgr.due_farming_run().is_none());
+        mgr.state.active_run.as_mut().unwrap().last_recognition_mono =
+            Some(Instant::now() - Duration::from_secs(180));
+        assert!(mgr.due_farming_run().is_some());
+        mgr.state.active_run.as_mut().unwrap().waiting_for_support = false;
+        mgr.handle_maa_event("i", "Node.Recognition.Succeeded", "{}");
         for event in [stage, r#"{"name":"重试"}"#, r#"{"name":"截图"}"#,
             r#"{"focus":{"asterloop_farming_progress":{"run_id":"run-old","root_task_id":72,"completed":9}}}"#] {
             mgr.handle_maa_event("i", "Node.PipelineNode.Succeeded", event);
@@ -2506,12 +2516,12 @@ mod tests {
         let win = r#"{"focus":{"asterloop_farming_progress":{"run_id":"run-test","root_task_id":73,"completed":1}}}"#;
         mgr.handle_maa_event("i", "Asterloop.Farming.Progress", win);
         assert!(mgr.due_farming_run().is_none());
-        age(&mut mgr, 481);
+        age(&mut mgr, 180);
         mgr.handle_maa_event("i", "Asterloop.Farming.Progress", win);
         assert!(mgr.due_farming_run().is_some());
         mgr.handle_maa_event("i", "Node.Action.Succeeded", stage);
         assert!(mgr.due_farming_run().is_none());
-        age(&mut mgr, 481);
+        age(&mut mgr, 180);
         mgr.mark_manual_stop("i");
         assert!(mgr.due_farming_run().is_none());
         mgr.start_run("i", Some(82), "终章", pipeline);
@@ -2520,7 +2530,7 @@ mod tests {
         assert_eq!(incident.error_code, "FGO_INVALID_OPERATION");
         assert!(mgr.handle_maa_event("i", "Tasker.Task.Cancelled", r#"{"task_id":82}"#).is_none());
         mgr.start_run("i", Some(91), "原生自动战斗_多次入口", pipeline);
-        age(&mut mgr, 481);
+        age(&mut mgr, 180);
         assert!(mgr.due_farming_run().is_some());
         assert!(mgr.stop_farming("FARMING_STALL", "周回无进展", STALL_REASON).unwrap().unread);
         assert!(mgr.due_farming_run().is_none());

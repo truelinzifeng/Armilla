@@ -40,35 +40,25 @@ class PopupTest(unittest.TestCase):
         self.assertEqual(event["run_id"], "run-test")
         self.assertIn("操作无效", event["detail"])
 
-    def test_close_once_then_stop_on_repeat(self):
+    def test_first_hit(self):
         self.assertFalse(self.check(self.normal))
-        self.assertTrue(self.check(self.popup, self.normal, self.normal))
-        self.ctx.tasker.post_stop.assert_not_called()
-        self.check(("操作无效", "确定"))
-        self.click.assert_called_once_with(640, 515)
-        self.assert_fault()
-
-    def test_still_blocked(self):
-        self.check(self.popup, self.popup)
-        self.assert_fault()
-
-    def test_title_after_transition(self):
-        self.check(self.popup, self.normal, ("TOUCH SCREEN",))
-        self.assert_fault()
-
-    def test_no_blind_tap(self):
-        self.check(("操作无效", "返回标题"))
+        with patch.object(fg, "_snapshot", return_value="debug/screencap/test.png") as save:
+            self.assertTrue(self.check(self.popup))
+            self.check(self.popup)
+            save.assert_called_once_with(self.popup)
         self.click.assert_not_called()
         self.assert_fault()
 
-    def test_new_run_and_expired_window(self):
-        for stamp in ["run-a", "run-b", "run-b"]:
-            if self.guard.last_run == stamp:
-                self.guard.last_hit -= 61
-            self.ctx.get_node_data.return_value["attach"]["asterloop_run_id"] = stamp
-            self.check(self.popup, self.normal, self.normal)
-        self.assertEqual(self.click.call_count, 3)
-        self.ctx.tasker.post_stop.assert_not_called()
+    def test_variants(self):
+        for text in ["操作無效", "无法进行该操作", "無 法 進 行 該 操 作", "該操作不合法",
+                     "该操作不合法", "无法执行该操作", "無法執行該操作", "非 法 操 作"]:
+            with self.subTest(text=text), patch.object(fg, "_ocr", self.read):
+                self.assertTrue(fg._invalid(self.ctx, (text,)))
+
+    def test_save_failure_still_stops(self):
+        with patch.object(fg, "_snapshot", side_effect=OSError):
+            self.check(("非法操作",))
+        self.assert_fault()
 
 
 if __name__ == "__main__":

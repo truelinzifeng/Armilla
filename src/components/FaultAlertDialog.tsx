@@ -349,7 +349,7 @@ export function FaultAlertWindow() {
 }
 
 /**
- * 浏览器 / WebUI 预览及非独立窗口回退用的居中故障模态框（层级 z-[200]，高于更新公告等所有浮层）
+ * 主窗口与 WebUI 共用的居中故障模态框（层级 z-[200]，高于更新公告等所有浮层）
  */
 export function FaultAlertOverlay() {
   const [snap, setSnap] = useState<BugReportSnapshot>(() => getCachedBugReportSnapshot());
@@ -357,18 +357,6 @@ export function FaultAlertOverlay() {
   useEffect(() => {
     return subscribeBugReportState((next) => setSnap(next));
   }, []);
-
-  const [fallback, setFallback] = useState(false);
-  useEffect(() => {
-    if (!isTauri()) return;
-    const sync = () => setFallback(document.documentElement.dataset.faultFallback === 'true');
-    window.addEventListener('asterloop-fault-fallback', sync);
-    sync();
-    return () => window.removeEventListener('asterloop-fault-fallback', sync);
-  }, []);
-  if (isTauri() && !fallback) {
-    return null;
-  }
 
   const unreadList = snap.incidents.filter((i) => i.unread);
   const current = unreadList[0] ?? null;

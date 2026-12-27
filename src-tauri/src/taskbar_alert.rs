@@ -1,4 +1,4 @@
-//! 星回 Asterloop · Windows 任务栏红色故障提醒与独立居中故障弹窗管理
+//! 星回 Asterloop · Windows 任务栏红色故障提醒与主窗口故障提醒
 //!
 //! 设计要点：
 //! - 任务栏红色提醒绑定到真正拥有任务栏按钮的主窗口（`"main"`）：
@@ -8,17 +8,12 @@
 //!   - 未读故障优先级高于任务结束/空闲清理，确保任务结束回调不会抹掉未读红色；
 //!   - 用户确认（「知道了」）后立即清除红色与红感叹号，并恢复实际运行进度或空闲状态；
 //!   - 纯托盘模式（无任务栏按钮）下同步更新托盘提示并照常弹出独立居中故障窗口。
-//! - 独立紧凑故障弹窗（`"fault-alert"`）：
-//!   - `skip_taskbar(true)`、`always_on_top(false)`（不做常驻置顶）；
-//!   - 按星回主窗口所在显示器的可用工作区（`MONITORINFO.rcWork`）居中，考虑多屏、窗口偏置、DPI 缩放与最小化；
-//!   - 主窗口在后台/最小化/托盘时也能以 `SW_SHOWNOACTIVATE` + `HWND_TOP` 浮现，不强夺键盘焦点，防止回车误触启动；
-//!   - 点击任务栏星回图标或托盘唤起主窗口时，若仍有未读故障，自动将故障窗口抬至主窗口上方。
 
 use std::sync::Mutex;
 use tauri::{
     image::Image,
     window::{ProgressBarState, ProgressBarStatus},
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Manager,
 };
 
 use crate::commands::bug_report::{ActiveRunRecord, BugReportSnapshot};
@@ -32,7 +27,7 @@ const TRAY_TOOLTIP_DEFAULT: &str = "星回 Asterloop";
 const TRAY_TOOLTIP_UNREAD_FAULT: &str = "星回 Asterloop · 有未读故障，点击查看";
 
 static LAST_SHOWN_SIGNATURE: Mutex<Option<String>> = Mutex::new(None);
-static LAST_EXPANDED_STATE: Mutex<bool> = Mutex::new(false);
+
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskbarVisualState {
@@ -186,103 +181,6 @@ fn unread_signature(snap: &BugReportSnapshot) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn resolve_main_monitor_work_area(app: &AppHandle) -> Option<(i32, i32, i32, i32, f64)> {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, MONITORINFO,
-        MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowPlacement, IsIconic, IsWindowVisible, WINDOWPLACEMENT,
-    };
-
-    let main = app.get_webview_window("main")?;
-    let scale = main.scale_factor().unwrap_or(1.0);
-    let raw_hwnd = main.hwnd().ok()?;
-    let hwnd = HWND(raw_hwnd.0);
-
-    unsafe {
-        let hmon = if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
-            let mut wp = WINDOWPLACEMENT {
-                length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
-                ..Default::default()
-            };
-            if GetWindowPlacement(hwnd, &mut wp).is_ok() {
-                MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST)
-            } else {
-                MonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)
-            }
-        } else {
-            MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
-        };
-
-        let mut info = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if GetMonitorInfoW(hmon, &mut info).as_bool() {
-            let r = info.rcWork;
-            return Some((r.left, r.top, r.right - r.left, r.bottom - r.top, scale));
-        }
-    }
-    None
-}
-
-#[cfg(not(windows))]
-fn resolve_main_monitor_work_area(app: &AppHandle) -> Option<(i32, i32, i32, i32, f64)> {
-    let main = app.get_webview_window("main")?;
-    let monitor = main
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| main.primary_monitor().ok().flatten())?;
-    let scale = monitor.scale_factor();
-    let wa = monitor.work_area();
-    Some((
-        wa.position.x,
-        wa.position.y,
-        wa.size.width as i32,
-        wa.size.height as i32,
-        scale,
-    ))
-}
-
-#[cfg(windows)]
-fn show_window_no_activate_top(window: &tauri::WebviewWindow, rect: PhysicalRect) {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, ShowWindow, HWND_TOP, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_SHOWNOACTIVATE,
-    };
-
-    if let Ok(raw) = window.hwnd() {
-        let hwnd = HWND(raw.0);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(
-                hwnd,
-                Some(HWND_TOP),
-                rect.x,
-                rect.y,
-                rect.width as i32,
-                rect.height as i32,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
-        }
-    } else {
-        let _ = window.set_size(PhysicalSize::new(rect.width, rect.height));
-        let _ = window.set_position(PhysicalPosition::new(rect.x, rect.y));
-        let _ = window.show();
-    }
-}
-
-#[cfg(not(windows))]
-fn show_window_no_activate_top(window: &tauri::WebviewWindow, rect: PhysicalRect) {
-    let _ = window.set_size(PhysicalSize::new(rect.width, rect.height));
-    let _ = window.set_position(PhysicalPosition::new(rect.x, rect.y));
-    let _ = window.show();
-}
-
-#[cfg(windows)]
 fn flash_main_taskbar_briefly_if_background(main: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -303,67 +201,6 @@ fn flash_main_taskbar_briefly_if_background(main: &tauri::WebviewWindow) {
                 dwTimeout: 0,
             };
             let _ = FlashWindowEx(&info);
-        }
-    }
-}
-
-fn set_fault_fallback(app: &AppHandle, enabled: bool) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.eval(&format!(
-            "document.documentElement.dataset.faultFallback='{enabled}';window.dispatchEvent(new Event('asterloop-fault-fallback'));"
-        ));
-        if enabled {
-            let _ = main.show();
-            let _ = main.unminimize();
-        }
-    }
-}
-
-fn position_and_show_fault_window(app: &AppHandle, expanded: bool) {
-    let (work_x, work_y, work_w, work_h, scale) = resolve_main_monitor_work_area(app)
-        .unwrap_or((0, 0, 1920, 1040, 1.0));
-    let logical_h = if expanded {
-        FAULT_ALERT_EXPANDED_HEIGHT
-    } else {
-        FAULT_ALERT_COLLAPSED_HEIGHT
-    };
-    let desired_w = (FAULT_ALERT_LOGICAL_WIDTH * scale).round() as i32;
-    let desired_h = (logical_h * scale).round() as i32;
-    let rect = compute_centered_work_area_rect(work_x, work_y, work_w, work_h, desired_w, desired_h);
-
-    if let Some(existing) = app.get_webview_window(FAULT_ALERT_WINDOW_LABEL) {
-        let _ = existing.set_always_on_top(false);
-        let _ = existing.set_skip_taskbar(true);
-        set_fault_fallback(app, false);
-        show_window_no_activate_top(&existing, rect);
-        return;
-    }
-
-    let builder = WebviewWindowBuilder::new(
-        app,
-        FAULT_ALERT_WINDOW_LABEL,
-        WebviewUrl::App("index.html?window=fault-alert".into()),
-    )
-    .title("星回 Asterloop · 故障提醒")
-    .inner_size(FAULT_ALERT_LOGICAL_WIDTH, logical_h)
-    .resizable(false)
-    .minimizable(false)
-    .maximizable(false)
-    .decorations(false)
-    .shadow(true)
-    .skip_taskbar(true)
-    .always_on_top(false)
-    .focused(false)
-    .visible(false);
-
-    match builder.build() {
-        Ok(win) => {
-            set_fault_fallback(app, false);
-            show_window_no_activate_top(&win, rect);
-        }
-        Err(err) => {
-            set_fault_fallback(app, true);
-            log::warn!("[taskbar_alert] 创建独立故障弹窗失败（主窗口将兜底显示）: {err}");
         }
     }
 }
@@ -430,8 +267,7 @@ fn apply_taskbar_visual(app: &AppHandle, visual: &TaskbarVisualState, should_fla
     let _ = crate::tray::update_tray_tooltip(tooltip);
 }
 
-/// 根据最新故障快照同步任务栏红条/角标、托盘提示以及独立居中故障弹窗。
-pub fn sync_from_bug_snapshot(app: &AppHandle, snap: &BugReportSnapshot, force_present: bool) {
+pub fn sync_from_bug_snapshot(app: &AppHandle, snap: &BugReportSnapshot, _force_present: bool) {
     let visual = compute_taskbar_visual_state(snap.unread_count, snap.active_run.as_ref());
     let next_sig = unread_signature(snap);
     let is_new_or_changed = {
@@ -444,51 +280,23 @@ pub fn sync_from_bug_snapshot(app: &AppHandle, snap: &BugReportSnapshot, force_p
     let app_clone = app.clone();
     let visual_clone = visual.clone();
     let has_unread = snap.unread_count > 0;
-    let should_present = has_unread && (is_new_or_changed || force_present);
     let should_flash = has_unread && is_new_or_changed;
-
     let _ = app.run_on_main_thread(move || {
         apply_taskbar_visual(&app_clone, &visual_clone, should_flash);
-        if should_present {
-            let expanded = *LAST_EXPANDED_STATE.lock().unwrap_or_else(|e| e.into_inner());
-            position_and_show_fault_window(&app_clone, expanded);
-        } else if !has_unread {
-            *LAST_EXPANDED_STATE.lock().unwrap_or_else(|e| e.into_inner()) = false;
-            if let Some(win) = app_clone.get_webview_window(FAULT_ALERT_WINDOW_LABEL) {
-                let _ = win.hide();
-            }
+        if let Some(win) = app_clone.get_webview_window(FAULT_ALERT_WINDOW_LABEL) {
+            let _ = win.close();
         }
     });
 }
 
-/// 点击任务栏星回图标 / 主窗口获得焦点 / 托盘还原主窗口时调用：
-/// 重申任务栏红条状态（兼容启动早期 TaskbarButtonCreated 尚未完成的情况）并将未读故障窗抬到前端。
 pub fn on_main_window_activated(app: &AppHandle) {
-    let snap = crate::commands::bug_report::get_state_impl();
-    if snap.unread_count == 0 {
-        return;
-    }
-    let visual = compute_taskbar_visual_state(snap.unread_count, snap.active_run.as_ref());
-    let app_clone = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        apply_taskbar_visual(&app_clone, &visual, false);
-        let expanded = *LAST_EXPANDED_STATE.lock().unwrap_or_else(|e| e.into_inner());
-        position_and_show_fault_window(&app_clone, expanded);
-    });
+    close_fault_window(app);
 }
 
-/// 展开/折叠「技术详情」时动态调整独立故障弹窗高度并保持在工作区居中钳制。
-pub fn resize_fault_alert_window(app: &AppHandle, expanded: bool) {
-    *LAST_EXPANDED_STATE.lock().unwrap_or_else(|e| e.into_inner()) = expanded;
-    let app_clone = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if app_clone.get_webview_window(FAULT_ALERT_WINDOW_LABEL).is_some() {
-            position_and_show_fault_window(&app_clone, expanded);
-        }
-    });
+pub fn resize_fault_alert_window(app: &AppHandle, _expanded: bool) {
+    close_fault_window(app);
 }
 
-/// 主窗口真正关闭退出时一并销毁独立故障弹窗，避免残留隐藏窗口阻断进程退出。
 pub fn close_fault_window(app: &AppHandle) {
     let app_clone = app.clone();
     let _ = app.run_on_main_thread(move || {
