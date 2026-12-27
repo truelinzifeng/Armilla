@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, System};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 pub const BUG_LOG_FILENAME: &str = "Asterloop-bug.log";
 const STATE_FILENAME: &str = "bug-state.json";
@@ -225,7 +225,33 @@ pub struct ClientBugEventInput {
     pub is_test_data: Option<bool>,
 }
 
+const FARMING_STALL_SECS: u64 = 8 * 60;
+
+// Only a stamped repeat run owns a watchdog. No persisted IDs or timer-based wins.
+struct FarmingWatch {
+    stamp: String,
+    milestones: std::collections::HashSet<String>,
+}
+
+impl FarmingWatch {
+    fn from_pipeline(raw: &str) -> Option<Self> {
+        let pipeline: Value = serde_json::from_str(raw).ok()?;
+        let layer = pipeline.as_array().and_then(|a| a.last()).unwrap_or(&pipeline);
+        let stamp = layer.pointer("/原生自动战斗_多次入口/attach/asterloop_run_id")?.as_str()?;
+        if !stamp.starts_with("run-") { return None; }
+        Some(Self { stamp: stamp.to_owned(), milestones: Default::default() })
+    }
+
+    fn owns(&self, payload: &Value, root: Option<i64>) -> bool {
+        match payload.get("run_id").and_then(Value::as_str) {
+            Some(id) => id == self.stamp,
+            None => root.is_some() && payload.get("root_task_id").and_then(Value::as_i64) == root,
+        }
+    }
+}
+
 struct BugReportManager {
+    watch: Option<FarmingWatch>,
     dir: PathBuf,
     state: PersistedBugState,
     last_write_error: Option<String>,
@@ -760,6 +786,7 @@ impl BugReportManager {
     fn new_in_dir(dir: PathBuf) -> Self {
         let mut mgr = Self {
             dir,
+            watch: None,
             state: PersistedBugState::default(),
             last_write_error: None,
             active_stage_label: None,
@@ -878,6 +905,8 @@ impl BugReportManager {
         // 连续相同错误合并次数与首末时间
         if let Some(latest) = self.state.incidents.first_mut() {
             if latest.kind == incident.kind
+                && (!matches!(incident.error_code.as_str(), "FARMING_STALL" | "FGO_INVALID_OPERATION")
+                    || latest.run_id == incident.run_id)
                 && latest.task_name == incident.task_name
                 && latest.error_code == incident.error_code
                 && latest.last_success_node == incident.last_success_node
@@ -1063,6 +1092,7 @@ impl BugReportManager {
             dirty: false,
         };
         self.active_stage_label = None;
+        self.watch = FarmingWatch::from_pipeline(pipeline_override);
         self.state.active_run = Some(run);
         self.persist_state();
     }
@@ -1162,7 +1192,27 @@ impl BugReportManager {
         }
 
         // 0.5 结构化阶段诊断回调（来自 finale_inventory / bond_rotation_action / auto_battle_repeat）
-        if let Some(st) = parsed.get("focus").and_then(|f| f.get("asterloop_stage")) {
+        let focus = parsed.get("focus").or_else(|| parsed.pointer("/node_details/focus"));
+        if let Some(rotation) = focus.and_then(|f| f.get("asterloop_rotation")) {
+            if let Some(watch) = &mut self.watch {
+                if watch.owns(rotation, run.root_task_id) {
+                    for key in ["swapped_in_ids", "skipped_ids"] {
+                        for id in rotation[key].as_array().into_iter().flatten().filter_map(Value::as_u64) {
+                            if id > 0 && watch.milestones.insert(format!("{key}:{id}")) {
+                                run.last_progress_at = now.clone();
+                                run.last_distinct_progress_mono = Some(now_mono);
+                                run.dirty = true;
+                            }
+                        }
+                    }
+                }
+            }
+            return None;
+        }
+        if let Some(st) = focus.and_then(|f| f.get("asterloop_stage")) {
+            if let Some(watch) = &self.watch {
+                if !watch.owns(st, run.root_task_id) { return None; }
+            }
             let stage = st.get("stage").and_then(|v| v.as_str()).unwrap_or("执行阶段");
             let st_node = st
                 .get("node")
@@ -1171,6 +1221,11 @@ impl BugReportManager {
                 .unwrap_or(if node_name.is_empty() { stage } else { &node_name });
             let status = st.get("status").and_then(|v| v.as_str()).unwrap_or("info");
             let detail_text = st.get("detail").and_then(|v| v.as_str()).unwrap_or("");
+            if st["error_code"] == "FGO_INVALID_OPERATION" && self.watch.is_some()
+                && !run.manual_stop_requested && !run.bond_goal_stopped
+            {
+                return self.stop_farming("FGO_INVALID_OPERATION", "游戏弹窗", detail_text);
+            }
             let duration_ms = st.get("duration_ms").and_then(|v| v.as_u64());
             let retries = st.get("retries").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
             if st.get("frame_observed").and_then(|v| v.as_bool()) == Some(true) {
@@ -1206,7 +1261,13 @@ impl BugReportManager {
                     if !detail_text.is_empty() {
                         run.original_failure_reason = Some(sanitize_diagnostic_text(detail_text));
                     }
-                } else if status == "succeeded" || status == "started" || status == "info" {
+                } else if matches!(status, "succeeded" | "started" | "info")
+                    && self.watch.as_mut().is_none_or(|w| {
+                        // Replayed focus, retries and alternating stages cannot feed the timer.
+                        let turn = st.get("turn").and_then(Value::as_u64).unwrap_or(0);
+                        w.milestones.insert(format!("{stage}:{st_node}:{status}:{turn}"))
+                    })
+                {
                     run.last_progress_at = now.clone();
                     run.last_progress_mono = Some(now_mono);
                     run.last_distinct_progress_mono = Some(now_mono);
@@ -1246,11 +1307,12 @@ impl BugReportManager {
                 (Some(a), Some(b)) => a == b,
                 _ => true,
             };
-            if matches_root {
+            if self.watch.as_ref().map_or(matches_root, |w| w.owns(prog, run.root_task_id)) {
                 if let Some(done) = prog.get("completed").and_then(|v| v.as_u64()) {
                     let done_u32 = done as u32;
                     if done_u32 > run.completed_battles {
                         run.completed_battles = done_u32;
+                        if let Some(w) = &mut self.watch { w.milestones.clear(); }
                         run.last_progress_at = now.clone();
                         run.last_progress_mono = Some(now_mono);
                         run.last_distinct_progress_mono = Some(now_mono);
@@ -1318,9 +1380,17 @@ impl BugReportManager {
             let prev_ok = run.last_success_node.as_deref();
             let distinct = prev_ok != Some(node_name.as_str());
             run.last_success_node = Some(sanitize_diagnostic_text(&node_name));
-            run.last_progress_at = now.clone();
-            run.last_progress_mono = Some(now_mono);
-            if distinct || run.same_node_streak < SAME_NODE_SPIN_THRESHOLD {
+            let milestone = self.watch.as_mut().is_none_or(|w| {
+                matches!(node_name.as_str(), "进本-战斗主界面已出现" | "执行原生自动战斗"
+                    | "进本-队伍确认" | "终章-助战确认" | "终章-关闭从者仓满"
+                    | "整理礼物盒-贩点贩卖" | "整理礼物盒-贩关奖励" | "终章-重进上次执行")
+                    && w.milestones.insert(node_name.clone())
+            });
+            if milestone {
+                run.last_progress_at = now.clone();
+                run.last_progress_mono = Some(now_mono);
+            }
+            if milestone && (distinct || run.same_node_streak < SAME_NODE_SPIN_THRESHOLD) {
                 run.last_distinct_progress_mono = Some(now_mono);
                 if distinct {
                     run.same_node_streak = 0;
@@ -1365,7 +1435,8 @@ impl BugReportManager {
         }
 
         // 3. 顶层任务终态处理（忽略 Context::run_task 产生的子 task_id 终态！）
-        let is_terminal = msg == "Tasker.Task.Succeeded" || msg == "Tasker.Task.Failed";
+        let cancelled = matches!(msg, "Tasker.Task.Cancelled" | "Tasker.Task.Stopped");
+        let is_terminal = cancelled || msg == "Tasker.Task.Succeeded" || msg == "Tasker.Task.Failed";
         let is_root = if is_terminal {
             match (run.root_task_id, task_id) {
                 (Some(root_id), Some(ev_id)) => root_id == ev_id,
@@ -1409,7 +1480,8 @@ impl BugReportManager {
                     Self::record_stage_timing(&mut ended, &prev_stage, &prev_node, dur, 0, String::new());
                 }
             }
-            if msg == "Tasker.Task.Succeeded" || ended.manual_stop_requested || ended.bond_goal_stopped {
+            self.watch = None;
+            if cancelled || msg == "Tasker.Task.Succeeded" || ended.manual_stop_requested || ended.bond_goal_stopped {
                 // 正常完成 / 主动停止 / 按羁绊规则停止 -> 绝不报错，写入结束并清理 activeRun
                 self.state.reconciled_run_ids.push(ended.run_id.clone());
                 self.persist_state();
@@ -1572,7 +1644,49 @@ impl BugReportManager {
         }
     }
 
+    fn due_farming_run(&self) -> Option<(&str, &str, i64)> {
+        self.watch.as_ref()?;
+        let run = self.state.active_run.as_ref()?;
+        if run.manual_stop_requested || run.bond_goal_stopped
+            || run.last_distinct_progress_mono?.elapsed().as_secs() < FARMING_STALL_SECS
+        {
+            return None;
+        }
+        Some((&run.instance_id, &run.run_id, run.root_task_id?))
+    }
+
+    fn stop_farming(&mut self, code: &str, stage: &str, reason: &str) -> Option<BugIncident> {
+        let mut run = self.state.active_run.take()?;
+        self.watch = None;
+        self.active_stage_label = None;
+        let now = now_iso_tz();
+        let waiting = run.waiting_node.clone().unwrap_or_else(|| stage.to_owned());
+        let detail = sanitize_diagnostic_text(reason);
+        Self::append_trail_step(&mut run, stage, &waiting, "failed", format!("[{code}] {detail}"));
+        self.state.reconciled_run_ids.push(run.run_id.clone());
+        Some(self.push_incident(BugIncident {
+            event_id: next_event_id(), kind: "error".into(), unread: true,
+            summary: format!("{} · {}", task_mode_label(&run.task_mode), detail),
+            first_seen_at: now.clone(), last_seen_at: now, occurrence_count: 1,
+            app_version: run.app_version, run_id: run.run_id, task_name: run.task_name,
+            task_mode: run.task_mode, completed_battles: run.completed_battles,
+            target_battles: run.target_battles, sanitized_settings: run.sanitized_settings,
+            last_success_node: run.last_success_node.unwrap_or_default(),
+            waiting_node: waiting.clone(), current_status: "周回保护停机".into(),
+            elapsed_secs: run.started_mono.map_or(0, |m| m.elapsed().as_secs()),
+            retries: run.retries, capture_status: run.capture_status,
+            error_code: code.into(), error_summary: detail.clone(),
+            original_failed_node: Some(waiting), original_failure_stage: Some(stage.into()),
+            original_failure_reason: Some(detail.clone()), confirmed_stage: Some(stage.into()),
+            stage_timings: run.stage_timings, known_facts: vec![detail],
+            hypothesis: "请核对游戏画面与连接状态。".into(),
+            suggestion: "处理弹窗并核对当前关卡、编队后再启动周回。".into(),
+            recovered_at: None, trail: run.trail,
+        }))
+    }
+
     fn check_suspected_stall(&mut self) -> Option<BugIncident> {
+        if self.watch.is_some() { return None; }
         let run = self.state.active_run.as_ref()?;
         if run.manual_stop_requested || run.bond_goal_stopped || run.active_stall_event_id.is_some() {
             return None;
@@ -1818,7 +1932,7 @@ pub fn init_on_startup(app: &tauri::AppHandle) {
     let app_for_watchdog = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(10));
-        let triggered_snap = {
+        let (triggered_snap, due) = {
             let mut mgr = manager().lock().unwrap_or_else(|e| e.into_inner());
             if let Some(run) = mgr.state.active_run.as_mut() {
                 if run.dirty {
@@ -1827,16 +1941,34 @@ pub fn init_on_startup(app: &tauri::AppHandle) {
                     mgr.persist_state();
                 }
             }
-            if mgr.check_suspected_stall().is_some() {
-                Some(mgr.snapshot())
-            } else {
-                None
-            }
+            let due = mgr.due_farming_run().map(|(inst, id, root)| (inst.to_owned(), id.to_owned(), root));
+            (mgr.check_suspected_stall().map(|_| mgr.snapshot()), due)
         };
+        // Never acquire instances while holding the diagnostics mutex.
+        if let Some((instance, id, root)) = due {
+            let state = app_for_watchdog.state::<std::sync::Arc<super::types::MaaState>>();
+            if let Err(e) = super::maa_core::stop_task_checked(&app_for_watchdog, &state, &instance, Some((&id, root))) {
+                log::error!("Watchdog stop failed: {}", sanitize_diagnostic_text(&e));
+            }
+        }
         if let Some(s) = triggered_snap {
             emit_updated(Some(&app_for_watchdog), &s);
         }
     });
+}
+
+// Called with the instance submission lock held. Recheck for a win, stop or restart.
+pub(super) fn claim_stall(instance: &str, id: &str, root: i64) -> bool {
+    let mut mgr = manager().lock().unwrap_or_else(|e| e.into_inner());
+    if mgr.due_farming_run() != Some((instance, id, root)) { return false; }
+    mgr.stop_farming("FARMING_STALL", "周回无进展", STALL_REASON).is_some()
+}
+
+const STALL_REASON: &str = "周回连续 8 分钟无有效进展，疑似游戏卡死或弹窗阻塞。";
+
+pub(super) fn notify_stall(app: &tauri::AppHandle) {
+    emit_updated(Some(app), &get_state_impl());
+    let _ = super::notification::send_notification(app, "星回 · 周回保护停机", STALL_REASON);
 }
 
 pub fn on_task_posted(
@@ -2308,6 +2440,51 @@ mod tests {
         assert!(exported.content.contains("【测试数据样例】"));
         assert!(exported.content.contains("12/37"));
         assert!(exported.content.contains("终章-助战确认"));
+    }
+
+    #[test]
+    fn farming_watchdog_ignores_churn_and_isolates_runs() {
+        let dir = tempdir().unwrap();
+        let mut mgr = BugReportManager::new_in_dir(dir.path().to_owned());
+        let pipeline = r#"[{"原生自动战斗_多次入口":{"attach":{"asterloop_run_id":"run-test","battle_count":20}}}]"#;
+        mgr.start_run("i", Some(72), "终章", pipeline);
+        let stage = r#"{"focus":{"asterloop_stage":{"root_task_id":72,"stage":"变还开始","status":"started"}}}"#;
+        mgr.handle_maa_event("i", "Node.Action.Starting", stage);
+        let age = |m: &mut BugReportManager, secs| {
+            m.state.active_run.as_mut().unwrap().last_distinct_progress_mono =
+                Some(Instant::now() - Duration::from_secs(secs));
+        };
+        age(&mut mgr, 479);
+        assert!(mgr.due_farming_run().is_none() && mgr.check_suspected_stall().is_none());
+        age(&mut mgr, 481);
+        for event in [stage, r#"{"name":"重试"}"#, r#"{"name":"截图"}"#,
+            r#"{"focus":{"asterloop_farming_progress":{"run_id":"run-old","root_task_id":72,"completed":9}}}"#] {
+            mgr.handle_maa_event("i", "Node.PipelineNode.Succeeded", event);
+        }
+        assert_eq!(mgr.due_farming_run().unwrap().2, 72);
+        let win = r#"{"focus":{"asterloop_farming_progress":{"run_id":"run-test","root_task_id":73,"completed":1}}}"#;
+        mgr.handle_maa_event("i", "Asterloop.Farming.Progress", win);
+        assert!(mgr.due_farming_run().is_none());
+        age(&mut mgr, 481);
+        mgr.handle_maa_event("i", "Asterloop.Farming.Progress", win);
+        assert!(mgr.due_farming_run().is_some());
+        mgr.handle_maa_event("i", "Node.Action.Succeeded", stage);
+        assert!(mgr.due_farming_run().is_none());
+        age(&mut mgr, 481);
+        mgr.mark_manual_stop("i");
+        assert!(mgr.due_farming_run().is_none());
+        mgr.start_run("i", Some(82), "终章", pipeline);
+        let bad = r#"{"node_details":{"focus":{"asterloop_stage":{"run_id":"run-test","stage":"游戏弹窗","error_code":"FGO_INVALID_OPERATION","detail":"操作无效"}}}}"#;
+        let incident = mgr.handle_maa_event("i", "Node.Action.Starting", bad).unwrap();
+        assert_eq!(incident.error_code, "FGO_INVALID_OPERATION");
+        assert!(mgr.handle_maa_event("i", "Tasker.Task.Cancelled", r#"{"task_id":82}"#).is_none());
+        mgr.start_run("i", Some(91), "原生自动战斗_多次入口", pipeline);
+        age(&mut mgr, 481);
+        assert!(mgr.due_farming_run().is_some());
+        assert!(mgr.stop_farming("FARMING_STALL", "周回无进展", STALL_REASON).unwrap().unread);
+        assert!(mgr.due_farming_run().is_none());
+        assert_eq!(mgr.state.incidents.len(), 2);
+        assert!(dir.path().join(BUG_LOG_FILENAME).exists());
     }
 
     #[test]

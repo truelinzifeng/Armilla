@@ -1,6 +1,7 @@
 /**
  * 故障弹窗首屏文案映射（仅在执行阶段可确认时使用具体阶段文案，禁止在首屏堆砌节点名、堆栈或脱敏占位符）
  */
+import { t } from 'i18next';
 import type { BugIncident } from '@/services/bugReportService';
 
 export interface FaultFirstScreenCopy {
@@ -69,6 +70,16 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
   const progressLabel = formatReliableProgress(inc);
   const timeLabel = formatReliableTime(inc.lastSeenAt || inc.firstSeenAt);
   const occurrenceCount = Math.max(1, Number(inc.occurrenceCount || 1));
+
+  if (inc.errorCode === 'FARMING_STALL' || inc.errorCode === 'FGO_INVALID_OPERATION') {
+    return {
+      tone: 'error',
+      title: t(inc.errorCode === 'FARMING_STALL' ? 'runProgress.stallTitle' : 'runProgress.invalidTitle'),
+      happened: cleanPlainLine(inc.errorSummary),
+      nextStep: t('runProgress.checkGame'),
+      taskLabel, progressLabel, timeLabel, occurrenceCount,
+    };
+  }
 
   // 1. 疑似停滞（与已确认失败明确区分，恢复后自动更新提示）
   if (inc.kind === 'suspected_stall') {

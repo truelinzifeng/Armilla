@@ -1,3 +1,4 @@
+import { t } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   closestCenter,
@@ -257,6 +258,7 @@ function SquareServantAvatar({ id, name, region, size }: SquareServantAvatarProp
 }
 
 interface SortableAvatarTileProps {
+  skipped?: boolean;
   id: number;
   index: number;
   title: string;
@@ -268,6 +270,7 @@ interface SortableAvatarTileProps {
 }
 
 function SortableAvatarTile({
+  skipped,
   id,
   index,
   title,
@@ -311,11 +314,13 @@ function SortableAvatarTile({
       {...listeners}
     >
       <SquareServantAvatar id={id} name={name} region={region} size={size} />
+      {skipped && <span className="mg-rotation-badge bottom-0">{t('runProgress.skipped')}</span>}
     </button>
   );
 }
 
 export interface BondCandidateAvatarGridProps {
+  skippedIds?: number[];
   servantIds: number[];
   region: GameDataRegion;
   catalog?: BattleDisplayCatalog | null;
@@ -334,6 +339,7 @@ export interface BondCandidateAvatarGridProps {
  * - editable=true 时支持直接拖拽调序（松手即保存、不误触发弹窗），轻点头像或 + 打开选人弹窗。
  */
 export function BondCandidateAvatarGrid({
+  skippedIds,
   servantIds,
   region,
   catalog,
@@ -412,6 +418,7 @@ export function BondCandidateAvatarGrid({
               className="mg-bond-avatar-tile"
             >
               <SquareServantAvatar id={id} name={name} region={region} size={avatarPx} />
+              {skippedIds?.includes(id) && <span className="mg-rotation-badge bottom-0">{t('runProgress.skipped')}</span>}
             </div>
           );
         })}
@@ -438,6 +445,7 @@ export function BondCandidateAvatarGrid({
             const name = info?.name ?? getServantDisplayName(id);
             return (
               <SortableAvatarTile
+                skipped={skippedIds?.includes(id)}
                 key={id}
                 id={id}
                 index={idx}

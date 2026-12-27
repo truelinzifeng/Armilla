@@ -1773,9 +1773,30 @@ pub fn stop_task_impl(
     state: &Arc<MaaState>,
     instance_id: &str,
 ) -> Result<(), String> {
+    stop_task_checked(app, state, instance_id, None)
+}
+
+pub(super) fn stop_task_checked(
+    app: &tauri::AppHandle,
+    state: &Arc<MaaState>,
+    instance_id: &str,
+    watchdog: Option<(&str, i64)>,
+) -> Result<(), String> {
     let completion = {
         let mut instances = state.instances.lock().map_err(|e| e.to_string())?;
         let instance = instances.get_mut(instance_id).ok_or("Instance not found")?;
+        if let Some((id, root)) = watchdog {
+            let run = &instance.task_run_state;
+            if instance.stop_in_progress || run.overall_status.as_deref() != Some("Running")
+                || run.pending_task_ids.get(run.current_task_index) != Some(&root)
+                || !instance.tasker.as_ref().is_some_and(|t| t.running() && !t.stopping())
+                || !super::bug_report::claim_stall(instance_id, id, root)
+            {
+                return Ok(());
+            }
+            let handle = app.clone();
+            std::thread::spawn(move || super::bug_report::notify_stall(&handle));
+        }
         // Serialize focus reopening and cancellation with queue admission. Always
         // release a modal waiter before posting the framework stop operation.
         super::focus::cancel_instance(instance_id);

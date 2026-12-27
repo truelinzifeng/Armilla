@@ -340,6 +340,13 @@ def test_candidate_missing_recorded_and_never_rescanned(bond_rotation_action, bo
     edit = bond_rotation_action._RotationEdit()
     edit.context = _FakeFinaleContext(["main_ui"], home_succeeds_on_attempt=1)
     edit.controller = edit.context.tasker.controller
+    events = []
+    edit.context.get_task_job = lambda: type("Job", (), {"job_id": 123})()
+    def capture(entry, pipeline_override):
+        event = pipeline_override[entry]["focus"].get("asterloop_rotation")
+        if event:
+            events.append(event)
+    edit.context.run_task = capture
     edit.grand_class = ""
     edit.region = "CN"
 
@@ -420,6 +427,11 @@ def test_candidate_missing_recorded_and_never_rescanned(bond_rotation_action, bo
         # 3001、3002 各仅扫描一次并持久化写入 rotation.used，后续轮次绝不重扫
         assert tried_ids == [3001, 3002], f"Expected single scan per candidate, got {tried_ids}"
         assert {3001, 3002}.issubset(rot.used)
+        assert [e["skipped_ids"] for e in events] == [[3001], [3002]]
+        replacement = {"slot": 4, "from_id": 2004, "to_id": 3003}
+        bond_rotation_action._emit_rotation(edit.context, replacements=[replacement])
+        assert events[-1] == {"root_task_id": 123, "swapped_in_ids": [3003],
+                              "skipped_ids": [], "slot_replacements": [replacement]}
         print("[PASS] 场景 E：候补未找到各仅扫 1 次、记录跳过不重扫、耗尽后安全停机")
     finally:
         bond_rotation_action.plan_rotation = orig_plan_rotation

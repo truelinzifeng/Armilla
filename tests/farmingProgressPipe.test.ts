@@ -5,6 +5,8 @@ import {
   attachFarmingProgressTaskId as bind,
   beginFarmingProgressRun as begin,
   farmingMetrics,
+  rotationQueue,
+  reorderVisible,
   stampFarmingRun,
   formatFarmingProgressDisplay,
 } from '../src/utils/farmingProgressTracker';
@@ -80,4 +82,34 @@ test('agent pipe, nested focus, pre-bind, late victory and stale records share o
     node_details: { focus: { asterloop_farming_progress: { root_task_id: 90, completed: 1 } } },
   });
   assert.equal(state.completedCount, 1);
+});
+
+test('rotation focus preserves full custom order, skip badges, latest slot and final run totals', () => {
+  const ids = [20, 30, 40, 50, 60];
+  const swap = (from: number, to: number, run = 'run-now', slot = 4) => ({
+    task_id: 101, node_details: { focus: { asterloop_rotation: {
+      root_task_id: 99, run_id: run, swapped_in_ids: [to], skipped_ids: [],
+      slot_replacements: [{ slot, from_id: from, to_id: to }],
+    } } },
+  });
+  const message = 'Node.Action.Succeeded';
+  let s = apply(begin(20, 'run-now'), message, { focus: { asterloop_rotation: {
+    root_task_id: 90, swapped_in_ids: [], skipped_ids: [20], slot_replacements: [],
+  } } });
+  s = bind(s, 90);
+  assert.equal(apply(s, message, swap(10, 30, 'run-old')), s);
+  assert.equal(apply(s, message, swap(10, 30, 'run-now', 7)), s);
+  s = apply(s, message, swap(10, 30));
+  s = apply(s, message, swap(30, 40));
+  assert.equal(apply(s, message, swap(10, 30)), s);
+  assert.equal(s.rotation?.slots[4], 40);
+  assert.equal(s.completedCount, 0);
+  s = apply(s, 'Tasker.Task.Cancelled', { task_id: 90 });
+  assert.equal(apply(s, message, swap(40, 50)), s);
+  assert.deepEqual(rotationQueue(ids, s.rotation), {
+    pending: 2, visible: [20, 50, 60], swapped: [30, 40], skipped: [20],
+  });
+  assert.deepEqual(reorderVisible(ids, [60, 50, 20]), [60, 30, 40, 50, 20]);
+  assert.equal(rotationQueue(ids, begin(10).rotation).pending, 5);
+  assert.deepEqual(ids, [20, 30, 40, 50, 60]);
 });

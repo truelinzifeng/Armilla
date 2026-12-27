@@ -24,6 +24,59 @@ export interface AuthoritativeFarmingProgressPayload {
   reason?: string;
 }
 
+export interface RotationEvent {
+  root_task_id: number;
+  run_id?: string;
+  swapped_in_ids: number[];
+  skipped_ids: number[];
+  slot_replacements: { slot: number; from_id: number; to_id: number }[];
+}
+
+export interface RotationState {
+  swapped: number[];
+  skipped: number[];
+  slots: Record<number, number>;
+}
+
+export function rotationQueue(ids: number[], rotation?: RotationState) {
+  const swapped = rotation?.swapped ?? [];
+  const skipped = rotation?.skipped ?? [];
+  const visible = ids.filter(id => !swapped.includes(id));
+  return { visible, swapped, skipped, pending: visible.filter(id => !skipped.includes(id)).length };
+}
+
+// Dragging visible tiles must not implicitly delete hidden members from the saved list.
+export function reorderVisible(ids: number[], visible: number[]) {
+  const shown = new Set(visible);
+  let index = 0;
+  return ids.map(id => shown.has(id) ? visible[index++] : id);
+}
+
+function applyRotation(state: FarmingProgressState, event: RotationEvent): FarmingProgressState {
+  if (state.ended || !Number.isSafeInteger(event.root_task_id) || event.root_task_id <= 0 ||
+      (event.run_id ? event.run_id !== state.runId : event.root_task_id !== state.activeTaskId))
+    return state;
+  const validId = (id: number) => Number.isSafeInteger(id) && id > 0;
+  if (!Array.isArray(event.swapped_in_ids) || !event.swapped_in_ids.every(validId) ||
+      !Array.isArray(event.skipped_ids) || !event.skipped_ids.every(validId) ||
+      !Array.isArray(event.slot_replacements) ||
+      !event.slot_replacements.every(r => r && validId(r.slot) && r.slot <= 6 &&
+        validId(r.from_id) && validId(r.to_id) && event.swapped_in_ids.includes(r.to_id)))
+    return state;
+
+  const previous = state.rotation;
+  const swapped = [...new Set([...(previous?.swapped ?? []), ...event.swapped_in_ids])];
+  const skipped = [...new Set([...(previous?.skipped ?? []), ...event.skipped_ids])]
+    .filter(id => !swapped.includes(id));
+  if (swapped.length === (previous?.swapped.length ?? 0) &&
+      skipped.length === (previous?.skipped.length ?? 0)) return state;
+  const slots = { ...previous?.slots };
+  for (const r of event.slot_replacements) {
+    if (!previous?.swapped.includes(r.to_id)) slots[r.slot] = r.to_id;
+  }
+  return { ...state, rotation: { swapped, skipped, slots }, phase: 'rotation' };
+}
+
 export interface FarmingCallbackLike {
   name?: string;
   task_id?: number;
@@ -39,6 +92,7 @@ export interface FarmingCallbackLike {
     node_id?: number;
   };
   focus?: {
+    asterloop_rotation?: RotationEvent;
     asterloop_farming_progress?: AuthoritativeFarmingProgressPayload;
     [key: string]: unknown;
   };
@@ -53,7 +107,10 @@ export interface FarmingProgressState {
   phase?: 'preparing' | 'battle' | 'inventory' | 'rotation' | 'settlement';
   intervals?: number[];
   lastWinMs?: number;
+  rotation?: RotationState;
   supplies?: {
+    schemeSource?: string;
+    bondPolicy?: import('@/services/maafgoFarmingService').UnifiedBondPolicyState;
     taskName?: string;
     appleType: import('@/services/maafgoFarmingService').AppleCaseName;
     useTeapot: boolean;
@@ -278,6 +335,9 @@ function applySingleBoundEvent(
   if (details.run_id && details.run_id !== state.runId) {
     return state;
   }
+
+  const rotation = details.focus?.asterloop_rotation ?? details.node_details?.focus?.asterloop_rotation;
+  if (rotation) return applyRotation(state, rotation);
 
   // 0. 优先消费执行端权威累计胜场回调（携带 root_task_id，不受 Context::run_task 子 task_id 影响）
   const auth = extractAuthoritativeProgress(details);

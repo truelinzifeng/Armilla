@@ -243,6 +243,7 @@ export function TeapotToggle({ checked, onChange, disabled = false, testId }: Te
 }
 
 interface TeamPreviewStripProps {
+  replacements?: Record<number, number>;
   policy?: UnifiedBondPolicyState;
   scheme: BattleSchemeSummary | null;
   compact?: boolean;
@@ -252,7 +253,7 @@ interface TeamPreviewStripProps {
  * 一行小队预览（前三后三区分 + 真实本地从者头像/礼装图/御主礼装 + 助战标记 + 空位）：
  * 缺图时显示可识别名称或 #ID，绝不捏造头像或错位补齐。
  */
-export function TeamPreviewStrip({ scheme, policy, compact = false }: TeamPreviewStripProps) {
+export function TeamPreviewStrip({ scheme, policy, replacements, compact = false }: TeamPreviewStripProps) {
   const instance = useAppStore((s) => s.getActiveInstance());
   const selectedResource = useAppStore((s) => s.selectedResource);
   const projectInterface = useAppStore((s) => s.projectInterface);
@@ -276,7 +277,9 @@ export function TeamPreviewStrip({ scheme, policy, compact = false }: TeamPrevie
   const frontSlots = slots.slice(0, 3);
   const backSlots = slots.slice(3, 6);
 
-  const renderSlot = (slot: (typeof slots)[number]) => {
+  const renderSlot = (original: (typeof slots)[number]) => {
+    const incoming = original.svtId && !original.isSupport && replacements?.[original.index + 1];
+    const slot = incoming ? { ...original, svtId: incoming } : original;
     const isEmpty = !slot.svtId && !slot.isSupport;
     const tags: string[] = [];
     if (policy && !isEmpty && !slot.isSupport && !policy.hasLegacyConflict) {
@@ -350,6 +353,7 @@ export function TeamPreviewStrip({ scheme, policy, compact = false }: TeamPrevie
             </div>
           )}
 
+          {incoming && <span className="mg-rotation-badge top-0">{t('runProgress.incoming')}</span>}
           {slot.isSupport && (
             <span className="mg-team-slot__sup-tag">{slot.isGrand ? '冠' : '助'}</span>
           )}

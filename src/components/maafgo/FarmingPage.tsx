@@ -52,7 +52,7 @@ import {
   type UnifiedBondNineAction,
   type UnifiedBondTenPlusAction,
 } from '@/services/maafgoFarmingService';
-import { farmingMetrics, formatFarmingProgressDisplay } from '@/utils/farmingProgressTracker';
+import { farmingMetrics, formatFarmingProgressDisplay, rotationQueue, reorderVisible } from '@/utils/farmingProgressTracker';
 import { getCachedBugReportSnapshot, subscribeBugReportState } from '@/services/bugReportService';
 import type { OptionValue } from '@/types/interface';
 import { OptionEditor, TaskOptionDraft } from '@/components/OptionEditor';
@@ -433,7 +433,11 @@ export function FarmingPage() {
     tracking,
   );
 
-  const bondPolicy = state.bondPolicy;
+  const samePlan = sameMode && farmingProgress.supplies?.schemeSource === state.schemeSource;
+  const runPolicy = samePlan ? farmingProgress.supplies?.bondPolicy : undefined;
+  const bondPolicy = (tracking && runPolicy) || state.bondPolicy;
+  const rotation = samePlan ? farmingProgress.rotation : undefined;
+  const queue = rotationQueue(bondPolicy.effectiveCandidateIds, rotation);
 
   const readLiveBondPolicy = () => {
     const liveInst = useAppStore.getState().getActiveInstance();
@@ -729,7 +733,7 @@ export function FarmingPage() {
   };
 
   const needsBackupQueue =
-    bondPolicy.tenPlusAction === 'rotate' || bondPolicy.nineAction === 'rotate';
+    !!rotation || bondPolicy.tenPlusAction === 'rotate' || bondPolicy.nineAction === 'rotate';
 
   const slotButtons = (ten: boolean) => (
     <div className="grid grid-cols-6 gap-1">
@@ -1046,7 +1050,8 @@ export function FarmingPage() {
             <span>方案文件损坏：{matchedScheme.parseError}</span>
           </div>
         ) : matchedScheme ? (
-          <TeamPreviewStrip scheme={matchedScheme} policy={bondPolicy} />
+          <TeamPreviewStrip scheme={matchedScheme} policy={bondPolicy}
+            replacements={tracking ? rotation?.slots : undefined} />
         ) : (
           <div className="text-[13.5px] text-text-muted py-2">{t('farmingDesk.select')}</div>
         )}
@@ -1061,9 +1066,9 @@ export function FarmingPage() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-[14px] font-semibold text-text-primary">
               备选换上场
-              {bondPolicy.effectiveCandidateIds.length > 0
-                ? `（${bondPolicy.effectiveCandidateIds.length}）`
-                : ''}
+              <span className="ml-2 text-xs font-normal text-text-secondary" aria-live="polite">
+                {t('runProgress.queue', { pending: queue.pending, entered: queue.swapped.length })}
+              </span>
             </span>
             <span className="flex-1 text-xs text-text-secondary">
               {[
@@ -1134,7 +1139,8 @@ export function FarmingPage() {
                   {schemeBondRot?.enabled ? (
                     <>
                       <BondCandidateAvatarGrid
-                        servantIds={schemeBondRot.servantIds}
+                        servantIds={queue.visible}
+                        skippedIds={queue.skipped}
                         region={editorRegion}
                         catalog={catalog}
                         editable={false}
@@ -1174,19 +1180,37 @@ export function FarmingPage() {
               ) : (
                 <div className="space-y-1.5" data-testid="bond-rot-custom-panel">
                   <BondCandidateAvatarGrid
-                    servantIds={bondPolicy.customCandidateIds}
+                    servantIds={queue.visible}
+                    skippedIds={queue.skipped}
                     region={editorRegion}
                     catalog={catalog}
                     editable
                     disabled={isRunning}
                     testId="bond-rot-avatar-grid"
-                    onReorder={writeBondRotationCandidates}
+                    onReorder={ids => writeBondRotationCandidates(reorderVisible(bondPolicy.customCandidateIds, ids))}
                     onOpenPicker={() => setBondPickerOpen(true)}
                   />
                   <div className="text-[11px] text-text-muted">
                     按顺序依次替补，拖动头像调序，点击末尾「＋」添加或删减。
                   </div>
                 </div>
+              )}
+              {!!rotation?.swapped.length && (
+                <details className="text-xs text-text-secondary" data-testid="bond-swapped-in">
+                  <summary className="cursor-pointer mb-1">
+                    {t('runProgress.entered', { count: rotation.swapped.length })}
+                  </summary>
+                  <BondCandidateAvatarGrid servantIds={rotation.swapped} size="sm"
+                    region={editorRegion} catalog={catalog} testId="bond-entered-avatars" />
+                </details>
+              )}
+              {!isRunning && bondPolicy.rotationSource === 'custom' &&
+                queue.visible.length < bondPolicy.customCandidateIds.length && (
+                <button type="button" className="mg-btn mg-btn--sm mg-btn--ghost"
+                  data-testid="bond-remove-swapped"
+                  onClick={() => writeBondRotationCandidates(queue.visible)}>
+                  {t('runProgress.removeEntered')}
+                </button>
               )}
             </>
           )}

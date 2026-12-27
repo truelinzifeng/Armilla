@@ -21,6 +21,7 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
 import mfaalog
+import farming_guard
 
 
 CLOSE = "终章-关闭从者仓满"
@@ -92,6 +93,7 @@ def _emit_stage(
     if active_label is not None:
         payload["active_label"] = active_label
     try:
+        payload.update(farming_guard.identity(context))
         context.run_task(
             _STAGE_NODE,
             pipeline_override={

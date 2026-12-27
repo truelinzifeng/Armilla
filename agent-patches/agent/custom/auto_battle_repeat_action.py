@@ -21,7 +21,8 @@ if _AGENT_DIR not in sys.path:
     sys.path.insert(0, _AGENT_DIR)
 
 from maa.agent.agent_server import AgentServer
-from maa.context import Context
+from maa.context import Context, ContextEventSink
+from farming_guard import check_popup, identity
 from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
@@ -123,6 +124,14 @@ def _defeat_hit_total(context: Context) -> int:
         except Exception:
             pass
     return total
+
+
+@AgentServer.context_sink()
+class FarmingPopupPoll(ContextEventSink):
+    def on_raw_notification(self, context, msg, details):
+        # Include finale navigation before the repeat action and inventory recovery.
+        if msg in ("Node.NextList.Starting", "Node.NextList.Failed"):
+            check_popup(context)
 
 
 @AgentServer.custom_recognition("servant_inventory_full")
@@ -455,6 +464,7 @@ class AutoBattleRepeatAction(CustomAction):
                                 "on_error": [],
                                 "focus": {
                                     "asterloop_stage": {
+                                        **identity(context),
                                         "stage": "羁绊处理",
                                         "node": "结算-羁绊满停止",
                                         "status": "succeeded",

@@ -7,8 +7,8 @@
 <p align="center">面向 FGO 日常周回、终章柱子战与账号管理的 Windows 个人工作台</p>
 
 <p align="center">
-  <a href="https://github.com/truelinzifeng/Asterloop/releases/download/v1.5.0/Asterloop-v1.5.0-win-x86_64-portable.zip">下载 v1.5.0 · Windows x64 便携版</a> ·
-  <a href="https://github.com/truelinzifeng/Asterloop/releases/tag/v1.5.0">更新日志与签名文件</a> ·
+  <a href="https://github.com/truelinzifeng/Asterloop/releases/download/v1.5.1/Asterloop-v1.5.1-win-x86_64-portable.zip">下载 v1.5.1 · Windows x64 便携版</a> ·
+  <a href="https://github.com/truelinzifeng/Asterloop/releases/tag/v1.5.1">更新日志与签名文件</a> ·
   <a href="./NOTICE.md">上游归属</a>
 </p>
 
@@ -18,6 +18,10 @@
 
 **运行进度**随真实胜场更新。底栏显示已完成场数、百分比、剩余场数和当前阶段。首胜后按最近最多五次有效间隔估算平均用时与剩余时间，跳过仓满整理和异常长间隔。战败、撤退与进本重试不计场，胜利后停在羁绊画面仍计入。切页保留进度，结束后定格，新一轮启动才归零。
 
+
+**挂机保护**在游戏提示「操作无效」时只尝试关闭一次。60 秒内再次出现、无法安全关闭或复核异常时立即停止。连续 8 分钟没有有效推进也会停止周回，写入故障日志并发出提醒。
+
+**本轮换人**随编队确认更新队伍头像和候补队列。缺失候补标为已跳过，原名单保留。停机后可主动从自定义名单移除本轮已上场从者。
 
 选好本地编队方案，核对游戏内队伍，再从底栏设置场数、苹果和茶壶。中栏展示六个号位的规则标记和有序候补队列，右栏依次放置周回模式、羁绊处理和常规战斗设置。
 

@@ -10,6 +10,7 @@ from maa.custom_action import CustomAction
 from maa.custom_recognition import CustomRecognition
 
 import mfaalog
+import farming_guard
 from battle.data.chaldea_roster import laplace_team_order, rotation_enabled
 from battle.data.servant_identity import canonical_servant_id
 from battle.runtime.bond_stop_state import bond_stops
@@ -114,6 +115,7 @@ def _emit_stage(
     if active_label is not None:
         payload["active_label"] = active_label
     try:
+        payload.update(farming_guard.identity(context))
         context.run_task(
             _STAGE_NODE,
             pipeline_override={
@@ -129,6 +131,18 @@ def _emit_stage(
         )
     except Exception:
         pass
+
+
+def _emit_rotation(context, *, skipped=(), replacements=()):
+    try:
+        farming_guard.emit(context, "asterloop_rotation", {
+            **farming_guard.identity(context),
+            "swapped_in_ids": [item["to_id"] for item in replacements],
+            "skipped_ids": list(skipped),
+            "slot_replacements": list(replacements),
+        })
+    except Exception as exc:
+        mfaalog.diagnostic(f"[羁绊换人] 进度上报失败：{type(exc).__name__}")
 
 
 class _RotationEdit(CompleteBondFormation):
@@ -331,6 +345,7 @@ class _RotationEdit(CompleteBondFormation):
                 missing_count += 1
                 # 同步记录到 rotation.used，避免同轮后续换人再次全列表重扫同一缺失候补
                 rotation.used.add(new_id)
+                _emit_rotation(self.context, skipped=[new_id])
                 _emit_stage(
                     self.context,
                     "候补检索",
@@ -513,6 +528,7 @@ class _RotationEdit(CompleteBondFormation):
                 duration_ms=int((time.monotonic() - entered_at) * 1000),
                 frame_observed=True,
             )
+            before = rotation_slots(plan)
             checked = self._review_party(plan, rotation)
             if checked:
                 self._invalidate_layout_cache()
@@ -561,6 +577,11 @@ class _RotationEdit(CompleteBondFormation):
             )
             if changes:
                 rotation.completed += 1
+                _emit_rotation(context, replacements=[
+                    {"slot": slot, "from_id": before[slot], "to_id": sid}
+                    for slot, sid in rotation_slots(plan).items()
+                    if slot in before and sid != before[slot]
+                ])
                 mfaalog.progress(f"羁绊换人完成，{'，'.join(changes)}，COST {cost[0]}/{cost[1]}。")
             else:
                 mfaalog.progress("本轮羁绊处理完成，保持原队继续出击。")

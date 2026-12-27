@@ -1408,9 +1408,11 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
           ? useAppStore.getState().farmingProgress
           : null;
         if (farmingRunnable) {
-          const {appleType,useTeapot,battleCount}=readFarmingState(farmingRunnable.selectedTask);
+          const task = farmingRunnable.selectedTask;
+          const { appleType, useTeapot, battleCount, schemeSource, bondPolicy } =
+            readFarmingState(task, rotations.get(task.id));
           useAppStore.getState().beginFarmingProgress(Number(battleCount), farmingRunId, {
-            appleType, useTeapot, taskName: farmingRunnable.taskName,
+            appleType, useTeapot, taskName: farmingRunnable.taskName, schemeSource, bondPolicy,
           });
         }
 

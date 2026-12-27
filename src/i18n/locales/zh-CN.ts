@@ -1,5 +1,13 @@
 export default {
   runProgress: {
+    queue: '待上场 {{pending}} · 已上场 {{entered}}',
+    entered: '本轮已上场 {{count}}',
+    skipped: '已跳过',
+    incoming: '已换入',
+    removeEntered: '从自定义名单移除本轮已上场从者',
+    stallTitle: '周回无进展，已请求停止',
+    invalidTitle: '游戏提示「操作无效」',
+    checkGame: '请处理游戏弹窗并核对关卡与编队后再启动。',
     "unit": "场",
     "label": "本轮进度",
     "preparing": "第 {{count}} 场准备中",

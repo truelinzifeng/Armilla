@@ -1,5 +1,13 @@
 export default {
   runProgress: {
+    queue: 'Waiting {{pending}} · Entered {{entered}}',
+    entered: 'Entered this run ({{count}})',
+    skipped: 'Skipped',
+    incoming: 'In',
+    removeEntered: 'Remove servants deployed this run from the custom list',
+    stallTitle: 'No progress · Stop requested',
+    invalidTitle: 'Invalid operation',
+    checkGame: 'Check the game, quest and party before restarting.',
     "unit": "battles",
     "label": "Run progress",
     "preparing": "Preparing #{{count}}",

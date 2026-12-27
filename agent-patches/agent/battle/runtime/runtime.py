@@ -396,6 +396,9 @@ class AutoBattleRuntime:
                 mfaalog.info(f"[AutoBattle] Defeat. turns={turns} -> retreat handled by pipeline")
                 return BattleResult(True, "defeat", turns)
             if scene is Scene.DIALOG:
+                from farming_guard import check_popup
+                if check_popup(self.ctx, force=True):
+                    continue
                 mfaalog.info(f"[AutoBattle] Unexpected dialog. turns={turns}")
                 return BattleResult.fail("unexpected_dialog", turns)
 
@@ -635,6 +638,8 @@ class AutoBattleRuntime:
                     # 剧情后或主线超时补查发现地图/列表，交回调度复核，不直接判胜。
                     return BattleResult(True, "story_returned_to_map", turns + 1)
                 turns += 1
+                from farming_guard import turn_settled
+                turn_settled(self.ctx, turns)
                 reselecting = False
                 self._selection_in_flight = False
                 # 恰好在上限完成最后一次补刀时，优先采纳等待期间已经确认的胜负。
@@ -2359,6 +2364,10 @@ class AutoBattleRuntime:
             else:
                 scene = (perception.detect_scene(self.ctx, img) if Scene.ORDER_CHANGE in scenes
                          else perception.detect_scene(self.ctx, img, check_order_change=False))
+            if scene in (Scene.UNKNOWN, Scene.DIALOG):
+                from farming_guard import check_popup
+                if check_popup(self.ctx, img, force=scene is Scene.DIALOG):
+                    continue
             local_misses = local_misses + 1 if local_only and scene is Scene.UNKNOWN else 0
             if (handle_story and tap_close and scene in (Scene.UNKNOWN, Scene.VICTORY)
                     and self.bond_result_observer is not None):

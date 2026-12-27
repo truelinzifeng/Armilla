@@ -1456,6 +1456,18 @@ html.dark .mg-warn-box {
   max-height: 128px;
 }
 
+.mg-rotation-badge {
+  position: absolute;
+  left: 0;
+  padding: 1px 4px;
+  border-radius: 5px;
+  font-size: 10px;
+  line-height: 14px;
+  color: white;
+  background: rgb(25 35 45 / 80%);
+  pointer-events: none;
+}
+
 .mg-bond-avatar-tile {
   position: relative;
   padding: 0;
