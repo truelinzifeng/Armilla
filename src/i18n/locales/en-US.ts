@@ -224,64 +224,7 @@ export default {
 
   // Settings
   skin: {
-    gugugagaScene: 'Gugugaga’s snowfield',
-    bbDubaiCharacterTitle: 'Lunar Management AI',
-    battleEditorShortcut: 'Team & Battle Editor',
-    battleEditorOpenFailed:
-      'Could not launch the editor. Double-click 打开编队编辑器.cmd in the MaaFGO folder to retry.',
-    bbDubaiDialogue: {
-      trigger: 'Talk to BB',
-      idle: [
-        'Is zoning out part of your daily routine, Senpai? Full marks, then.',
-        'Still picking? Take your time. I’m not timing you. …Probably.',
-        'No bedtime on the moon. You, though? I saw that yawn.',
-        'Hm? You saw me smile? You must be seeing things.',
-        'It’s quiet. …I don’t mind it when you’re here.',
-        'Go get some water, Senpai. I’ll keep an eye on the screen for you.',
-        'The terrace in Moon Dubai is free. Shall I let you in? Hmm…♡',
-        'Give humans a break and they go looking for work. How odd.',
-        'I know that look. You’re going to sigh in three, two…',
-        'Last time you said ‘one more run,’ I should’ve set the clock forward.',
-        'Tomorrow can wait. Need my permission to take a break?',
-        'I’ll keep watch. …Don’t sneak off to farm another quest.',
-      ],
-      click: [
-        'Hm? Me? I thought you’d finally learned to admire me quietly.',
-        'You’re getting pretty comfortable poking me. My turn, Senpai?',
-        'Well? Want to hear me call you Senpai? …Oh, I just did.',
-        'Should I answer? Hmm… All right, it’s your lucky day.',
-        'Want my help? Sure. Tell me exactly where you gave up first.',
-        'One moment, please. …Kidding. I was done before you got here.',
-        'Go on, say hello. Or do you want me to say it first, Senpai?',
-        'You’re lively today. Oh? Did you think I never give compliments?',
-        'You came right over. What if I feel like teasing you today?',
-        'Want praise? Show me what you can do. Poking doesn’t count.',
-        'I’m here. I wanted to see when you’d start to worry.',
-        'Back again? …I never said you couldn’t come. Sit a little closer.',
-      ],
-      start: 'Shall we start? Keep your eyes on me, Senpai. This is the fun part.',
-      success: 'All done. You did well, Senpai. …What, shall I say it again?',
-      failure: {
-        unknown: 'The run didn’t succeed. Please check Logs, Senpai.',
-        submission: 'At least one task wasn’t submitted. Check Logs for details.',
-        controller: 'Couldn’t connect to the device. Check Logs for details.',
-        resource: 'Couldn’t load resources. Check Logs for details.',
-        agent: 'The task helper (Agent) couldn’t start. Please check Logs.',
-      },
-    },
     instanceNav: 'Instances',
-    taskCount: '{{count}} tasks enabled',
-    regionLabel: 'Skin companion',
-    state: {
-      idle: 'Idle',
-      running: 'Running',
-      success: 'Completed',
-      error: 'Failed',
-    },
-    feed: 'Feed rice',
-    poke: 'Play laughter',
-    cheer: 'Cheer on',
-    reducedMotion: 'Motion reduced',
   },
 
   settings: {
@@ -289,39 +232,15 @@ export default {
     appearance: 'Appearance',
     hotkeys: 'Hotkeys',
     general: 'General',
-    scheduledUpdateCheck: 'Scheduled Update Checks',
-    scheduledUpdateCheckTime: 'Daily Check Time (Local Time)',
     taskSettings: 'Task Settings',
     taskSettingsEmpty: 'No settings available to display',
     language: 'Language',
-    backgroundImage: 'Background Image',
-    backgroundOpacity: 'Background Opacity',
-    selectBackgroundImage: 'Select Background',
-    removeBackgroundImage: 'Remove Background',
     languageSystem: 'System',
     theme: 'Theme',
     themeLight: 'Light',
     themeDark: 'Dark',
     accentColor: 'Accent Color',
     themeSystem: 'System',
-    skin: 'Built-in Skins',
-    skinHint:
-      'Choose a color palette and character stickers for your workspace. Try the character’s action in the preview.',
-    skinExtras: 'Other skins',
-    skinAssetLicense: 'Asset source and license',
-    skinDefault: 'Default',
-    skinDeepseek: 'Blue Fat Fish',
-    skinNaiwa: 'Naiwa',
-    skinGugugaga: 'Gugugaga',
-    skinBbDubai: 'BB Dubai',
-    skinBbDubaiAnimated: 'Play BB’s animation',
-    skinBbDubaiAnimatedHint:
-      'Loops silently, including while tasks run. Turn this off or reduce motion to show the static portrait.',
-    skinChaldeaCommand: 'Chaldea Command Room',
-    skinReducedMotion: 'Reduce skin motion',
-    skinReducedMotionHint:
-      'Reduce continuous animation. Your system’s reduced motion preference also applies.',
-    skinPreview: 'Skin preview',
     showOptionPreview: 'Show Option Preview',
     showOptionPreviewHint: 'Display quick preview of options in the task list',
     openLogDir: 'Open Log Directory',
@@ -978,22 +897,6 @@ export default {
     viewAgain: 'View announcements',
   },
 
-  // Onboarding
-  onboarding: {
-    title: 'Connect a Device',
-    message:
-      'Select a device and load resources in the "Connection Settings" panel on the right — once done, you\'re ready to run tasks.',
-    addTaskTitle: 'Add Tasks',
-    addTaskMessage: 'Click here to browse available tasks and add the ones you need to the list.',
-    tabBarTitle: 'Manage Configurations',
-    tabBarMessage:
-      'Use the tabs at the top to create or switch between configurations — for example, one for daily automation and another for real-time utilities. Each configuration maintains its own tasks and device settings independently.',
-    next: 'Next',
-    prev: 'Previous',
-    gotIt: 'Got it',
-    skipDev: 'Skip (DEV)',
-  },
-
   // Instance
   instance: {
     defaultName: 'Config 1',
@@ -1006,37 +909,7 @@ export default {
 
   // Dashboard
   dashboard: {
-    title: 'Dashboard',
-    toggle: 'Dashboard View',
-    exit: 'Exit Dashboard',
-    instances: 'instances',
-    noInstances: 'No instances',
-    running: 'Running',
-    succeeded: 'Succeeded',
-    failed: 'Failed',
     noEnabledTasks: 'No enabled tasks',
-    alignLeft: 'Align cards to left',
-    alignCenter: 'Align cards to center',
-    alignRight: 'Align cards to right',
-    zoomIn: 'Zoom in',
-    zoomOut: 'Zoom out',
-  },
-
-  // Recently Closed
-  recentlyClosed: {
-    title: 'Recently Closed',
-    empty: 'No recently closed tabs',
-    reopen: 'Reopen',
-    remove: 'Remove from list',
-    clearAll: 'Clear all',
-    clearAllConfirmTitle: 'Clear recently closed',
-    clearAllConfirmMessage: 'Are you sure you want to clear the recently closed list?',
-    justNow: 'Just now',
-    minutesAgo: '{{count}} minutes ago',
-    hoursAgo: '{{count}} hours ago',
-    daysAgo: '{{count}} days ago',
-    noTasks: 'No tasks',
-    tasksCount: '{{first}} and {{count}} tasks',
   },
 
   // MirrorChyan Update

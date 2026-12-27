@@ -59,64 +59,7 @@ export default {
 
   // 設定
   skin: {
-    gugugagaScene: 'グーグーガーガの雪原',
-    bbDubaiCharacterTitle: '月の管理AI',
-    battleEditorShortcut: '編成・戦闘エディター',
-    battleEditorOpenFailed:
-      'エディターを起動できませんでした。MaaFGO フォルダー内の「打开编队编辑器.cmd」をダブルクリックして再試行してください。',
-    bbDubaiDialogue: {
-      trigger: 'BBと話す',
-      idle: [
-        'ぼーっとするのも日課ですか、先輩？　それなら満点ですね。',
-        'まだ編成でお悩みですか？　ごゆっくり。時間なんて計ってませんよ。……たぶん。',
-        '月では誰も寝なさいなんて言いませんけど。先輩、あくびは隠せてませんよ？',
-        'ん？　いま私が笑った？　見間違いじゃないですか？',
-        '静かですね。……先輩がいるなら、こういうのも悪くないです。',
-        '先輩、お水くらい飲んできてください。画面なら見ててあげますから。',
-        '今夜のムーン・ドバイ、テラスが空いてますよ。行きたい？　私の気分次第です♡',
-        '暇になると、わざわざ仕事を探すんですよね、人間って。面白いなあ。',
-        'あ、その顔。先輩がため息をつくまで、あと三秒。',
-        '前に先輩が「あと一周」って言った時、時計を進めておけばよかったですね。',
-        '明日のことは明日でいいでしょう？　私が許可しないと休めないんですか？',
-        '席を外すなら見ててあげます。……そのまま周回に逃げちゃダメですよ。',
-      ],
-      click: [
-        'ん？　私ですか？　やっと黙って見とれることを覚えたのかと思いました。',
-        'ずいぶん気軽につつきますね。今度は私の番ですか、先輩？',
-        'ご用件は？　先輩って呼んでほしい？　……あ、もう呼んじゃいましたね。',
-        'お返事しようか迷ってたんです。いいでしょう、今日は運がいいですね。',
-        '手伝ってほしい？　いいですよ。まず、どこで諦めたのか聞かせてください。',
-        '少々お待ちを。……なんて。先輩が来る前に終わってますよ。',
-        '挨拶ならどうぞ。もしかして先輩、私から言ってほしいんですか？',
-        '今日は元気ですね。あれ、私が褒めるのってそんなに意外ですか？',
-        'ずいぶん無防備ですね。今日の私がいたずらしたい気分だったらどうするんです？',
-        '褒めてほしいなら、それなりの成果を。私をつつくだけじゃダメですよ。',
-        'いますよ。どれくらい待たせたら先輩が心配するのかなって。',
-        'また来たんですか。……来ちゃダメとは言ってません。もっと近くにどうぞ。',
-      ],
-      start: 'それじゃ、始めましょうか。先輩、私の活躍、よーく見ててくださいね。',
-      success: '全部終わりました。先輩もお疲れさま。……え、もう一回言うんですか？',
-      failure: {
-        unknown: 'タスクがうまくいきませんでした。先輩、「実行ログ」をご覧ください。',
-        submission: '登録できなかったタスクがあります。「実行ログ」をご確認ください。',
-        controller: '端末に接続できませんでした。「実行ログ」をご確認ください。',
-        resource: 'リソースを読み込めませんでした。「実行ログ」をご確認ください。',
-        agent: 'タスク補助の Agent を起動できませんでした。「実行ログ」をご確認ください。',
-      },
-    },
     instanceNav: 'インスタンス',
-    taskCount: '{{count}} 件のタスクが有効',
-    regionLabel: 'スキンの仲間',
-    state: {
-      idle: '待機中',
-      running: '実行中',
-      success: '完了',
-      error: '実行失敗',
-    },
-    feed: '白ごはんをあげる',
-    poke: '大笑いを再生',
-    cheer: '応援する',
-    reducedMotion: '動きを減らしています',
   },
 
   settings: {
@@ -124,38 +67,15 @@ export default {
     appearance: '外観',
     hotkeys: 'ショートカットキー',
     general: '一般',
-    scheduledUpdateCheck: '更新の定時確認',
-    scheduledUpdateCheckTime: '毎日の確認時刻（現地時間）',
     taskSettings: 'タスク設定',
     taskSettingsEmpty: '表示できる設定項目がありません',
     language: '言語',
-    backgroundImage: '背景画像',
-    backgroundOpacity: '背景の不透明度',
-    selectBackgroundImage: '背景を選択',
-    removeBackgroundImage: '背景を削除',
     languageSystem: 'システム',
     theme: 'テーマ',
     themeLight: 'ライト',
     themeDark: 'ダーク',
     accentColor: 'アクセントカラー',
     themeSystem: 'システムに従う',
-    skin: '内蔵スキン',
-    skinHint:
-      'ワークスペースの配色とキャラクターステッカーを選べます。プレビューでキャラクターの動きを試せます。',
-    skinExtras: 'その他のスキン',
-    skinAssetLicense: '素材の出典とライセンス',
-    skinDefault: 'デフォルト',
-    skinDeepseek: '青い太っちょクジラ',
-    skinNaiwa: 'ナイワ',
-    skinGugugaga: 'グーグーガーガ',
-    skinBbDubai: 'BBドバイ',
-    skinBbDubaiAnimated: 'BBのアニメーションを再生',
-    skinBbDubaiAnimatedHint:
-      'タスクの実行中も無音でループ再生します。この設定をオフにするか、動きを減らす設定を有効にすると静止画を表示します。',
-    skinChaldeaCommand: 'カルデア司令室',
-    skinReducedMotion: 'スキンの動きを減らす',
-    skinReducedMotionHint: '連続する動きを減らします。システムの視覚効果を減らす設定にも従います。',
-    skinPreview: 'スキンのプレビュー',
     showOptionPreview: 'オプションプレビューを表示',
     showOptionPreviewHint: 'タスクリストにオプションのクイックプレビューを表示します',
     openLogDir: 'ログフォルダを開く',
@@ -813,23 +733,6 @@ export default {
     viewAgain: 'お知らせを表示',
   },
 
-  // 新規ユーザーガイド
-  onboarding: {
-    title: 'デバイスを接続',
-    message:
-      '右側の「接続設定」パネルでデバイスを選択し、リソースを読み込めば、タスクを実行する準備が整います。',
-    addTaskTitle: 'タスクを追加',
-    addTaskMessage:
-      'ここをクリックして利用可能なタスクを確認し、必要なタスクをリストに追加しましょう。',
-    tabBarTitle: '複数の設定を管理',
-    tabBarMessage:
-      '上部のタブから設定を新規作成・切り替えできます。例えば、日常の自動化用とリアルタイムツール用など、それぞれ独立したタスクとデバイス設定を持てます。',
-    next: '次へ',
-    prev: '前へ',
-    gotIt: '了解しました',
-    skipDev: 'スキップ (DEV)',
-  },
-
   // インスタンス
   instance: {
     defaultName: '設定',
@@ -842,37 +745,7 @@ export default {
 
   // ダッシュボード
   dashboard: {
-    title: 'ダッシュボード',
-    toggle: 'ダッシュボード表示',
-    exit: 'ダッシュボードを終了',
-    instances: '件のインスタンス',
-    noInstances: 'インスタンスがありません',
-    running: '実行中',
-    succeeded: '完了',
-    failed: '失敗',
     noEnabledTasks: '有効なタスクがありません',
-    alignLeft: '左寄せ',
-    alignCenter: '中央寄せ',
-    alignRight: '右寄せ',
-    zoomIn: '拡大',
-    zoomOut: '縮小',
-  },
-
-  // 最近閉じたタブ
-  recentlyClosed: {
-    title: '最近閉じたタブ',
-    empty: '最近閉じたタブはありません',
-    reopen: '再度開く',
-    remove: 'リストから削除',
-    clearAll: 'すべてクリア',
-    clearAllConfirmTitle: '最近閉じたタブをクリア',
-    clearAllConfirmMessage: '最近閉じたタブ一覧をクリアしますか？',
-    justNow: 'たった今',
-    minutesAgo: '{{count}} 分前',
-    hoursAgo: '{{count}} 時間前',
-    daysAgo: '{{count}} 日前',
-    noTasks: 'タスクなし',
-    tasksCount: '{{first}} など {{count}} 件のタスク',
   },
 
   // MirrorChyan アップデート

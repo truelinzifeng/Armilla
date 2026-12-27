@@ -13,7 +13,6 @@ import type {
   UpdateChannel,
   MirrorChyanSettings,
   ProxySettings,
-  RecentlyClosedInstance,
   ScreenshotFrameRate,
   HotkeySettings,
 } from '@/types/config';
@@ -25,7 +24,6 @@ import type {
   GamescopeInstance,
 } from '@/types/maa';
 import type { AccentColor, CustomAccent } from '@/themes';
-import type { BuiltinSkinId } from '@/skins/types';
 import type { FeaturePageId, InterludeMergePrefs } from '@/utils/featureNavigation';
 import type {
   FarmingCallbackLike,
@@ -71,8 +69,6 @@ export interface UpdateInfo {
   fileSize?: number;
   filename?: string;
   downloadSource?: 'mirrorchyan' | 'github';
-  /** 只读公告模式标记：绝不触发任何下载、安装或重启更新 */
-  announcementOnly?: boolean;
   // MirrorChyan API 错误信息
   errorCode?: number;
   errorMessage?: string;
@@ -84,20 +80,6 @@ export interface DownloadProgress {
   totalSize: number;
   speed: number;
   progress: number; // 0-100
-}
-
-// 下载状态类型
-export type DownloadStatus = 'idle' | 'downloading' | 'completed' | 'failed';
-
-// 安装状态类型
-export type InstallStatus = 'idle' | 'installing' | 'completed' | 'failed';
-
-// 更新完成信息（重启后显示）
-export interface JustUpdatedInfo {
-  previousVersion: string;
-  newVersion: string;
-  releaseNote: string;
-  channel?: string;
 }
 
 // 全局快捷键注册失败信息
@@ -118,12 +100,7 @@ export interface AppState {
   // 主题和语言
   theme: Theme;
   accentColor: AccentColor;
-  skinId: BuiltinSkinId;
-  skinReducedMotion: boolean;
-  skinBbDubaiAnimated: boolean;
   language: Language;
-  backgroundImage?: string;
-  backgroundOpacity: number;
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete: boolean;
   /** 每个实例最多保留的日志条数（超出自动丢弃最旧的） */
@@ -134,12 +111,7 @@ export interface AppState {
   customAccents: CustomAccent[];
   setTheme: (theme: Theme) => void;
   setAccentColor: (accent: AccentColor) => void;
-  setSkinId: (skinId: BuiltinSkinId) => void;
-  setSkinReducedMotion: (enabled: boolean) => void;
-  setSkinBbDubaiAnimated: (animated: boolean) => void;
   setLanguage: (lang: Language) => void;
-  setBackgroundImage: (path?: string) => void;
-  setBackgroundOpacity: (opacity: number) => void;
   setConfirmBeforeDelete: (enabled: boolean) => void;
   setMaxLogsPerInstance: (value: number) => void;
   setAutoClearLogsOnLaunch: (enabled: boolean) => void;
@@ -244,8 +216,6 @@ export interface AppState {
   ) => void;
   /** 全局任务设置值（对应 interface.global_option），跨实例/配置共享 */
   globalOptionValues: Record<string, OptionValue>;
-  modelLists: NonNullable<MxuConfig['modelLists']>;
-  cacheModelList: (passwordOption: string, baseUrl: string, models: string[]) => void;
   setGlobalOptionValue: (optionKey: string, value: OptionValue) => void;
   selectAllTasks: (instanceId: string, enabled: boolean, taskIds?: string[]) => void;
   collapseAllTasks: (instanceId: string, expanded: boolean, taskIds?: string[]) => void;
@@ -320,12 +290,6 @@ export interface AppState {
   // 正在播放入场动画的任务 ID 列表
   animatingTaskIds: string[];
   removeAnimatingTaskId: (taskId: string) => void;
-
-  // 标签页动画状态
-  animatingTabIds: string[];
-  closingTabIds: string[];
-  removeAnimatingTabId: (tabId: string) => void;
-  startTabCloseAnimation: (tabId: string) => void;
 
   // 新增任务名称列表
   newTaskNames: string[];
@@ -444,11 +408,6 @@ export interface AppState {
   setConnectionPanelExpanded: (expanded: boolean) => void;
   setScreenshotPanelExpanded: (expanded: boolean) => void;
 
-  // 中控台视图模式
-  dashboardView: boolean;
-  setDashboardView: (enabled: boolean) => void;
-  toggleDashboardView: () => void;
-
   // 窗口大小
   windowSize: WindowSize;
   setWindowSize: (size: WindowSize) => void;
@@ -462,12 +421,6 @@ export interface AppState {
   setMirrorChyanCdk: (cdk: string) => void;
   setMirrorChyanChannel: (channel: UpdateChannel) => void;
   setAutoUpdateEnabled: (enabled: boolean) => void;
-
-  // 定时检查更新
-  scheduledUpdateCheckEnabled: boolean;
-  scheduledUpdateCheckTime: string;
-  setScheduledUpdateCheckEnabled: (enabled: boolean) => void;
-  setScheduledUpdateCheckTime: (time: string) => void;
 
   // 代理设置
   proxySettings: ProxySettings | undefined;
@@ -530,11 +483,6 @@ export interface AppState {
   isAutoStartMode: boolean;
   setIsAutoStartMode: (mode: boolean) => void;
 
-  // 本次进程内自动执行（autostart / autoRunOnLaunch）的任务是否已成功启动过
-  // 用于更新重启后避免重复执行同一批自动任务
-  autoTasksRanInSession: boolean;
-  setAutoTasksRanInSession: (ran: boolean) => void;
-
   // 启动后自动执行的实例 ID
   autoStartInstanceId: string | undefined;
   setAutoStartInstanceId: (id: string | undefined) => void;
@@ -547,51 +495,8 @@ export interface AppState {
   autoRunOnLaunch: boolean;
   setAutoRunOnLaunch: (enabled: boolean) => void;
 
-  // 新用户引导
-  onboardingCompleted: boolean;
-  setOnboardingCompleted: (completed: boolean) => void;
-
   /** 前置动作轮询设备就绪后、连接前的额外延迟秒数（默认 5，仅通过编辑 mxu.json 修改） */
   preActionConnectDelaySec: number;
-
-  // 更新检查状态
-  updateInfo: UpdateInfo | null;
-  updateCheckLoading: boolean;
-  showUpdateDialog: boolean;
-  setUpdateInfo: (info: UpdateInfo | null) => void;
-  setUpdateCheckLoading: (loading: boolean) => void;
-  setShowUpdateDialog: (show: boolean) => void;
-
-  // 下载状态
-  downloadStatus: DownloadStatus;
-  downloadProgress: DownloadProgress | null;
-  downloadSavePath: string | null;
-  /** 下载速度持续低于阈值的起始时间戳，速度回升或下载结束时置为 null */
-  slowDownloadSince: number | null;
-  setDownloadStatus: (status: DownloadStatus) => void;
-  setDownloadProgress: (progress: DownloadProgress | null) => void;
-  setDownloadSavePath: (path: string | null) => void;
-  resetDownloadState: () => void;
-
-  // 安装状态
-  showInstallConfirmModal: boolean;
-  installStatus: InstallStatus;
-  installError: string | null;
-  justUpdatedInfo: JustUpdatedInfo | null;
-  /** 自动安装待执行标记（由 tryAutoInstallUpdate 设置，InstallConfirmModal 消费） */
-  autoInstallPending: boolean;
-  setShowInstallConfirmModal: (show: boolean) => void;
-  setInstallStatus: (status: InstallStatus) => void;
-  setInstallError: (error: string | null) => void;
-  setJustUpdatedInfo: (info: JustUpdatedInfo | null) => void;
-  setAutoInstallPending: (pending: boolean) => void;
-  resetInstallState: () => void;
-
-  // 最近关闭的实例
-  recentlyClosed: RecentlyClosedInstance[];
-  reopenRecentlyClosed: (id: string) => string | null;
-  removeFromRecentlyClosed: (id: string) => void;
-  clearRecentlyClosed: () => void;
 
   // 任务运行状态（只读缓存，由 restoreBackendStates 从后端填充）
   instanceTaskRunStatus: Record<string, Record<string, TaskRunStatus>>;

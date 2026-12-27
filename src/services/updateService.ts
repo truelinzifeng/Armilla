@@ -1135,11 +1135,10 @@ function getErrorMessage(error: unknown): string {
 }
 
 /**
- * 放弃当前的更新包：清除待安装信息并重置下载状态，让用户重新下载
+ * 放弃当前的更新包：清除待安装信息，让用户重新下载
  */
 function discardPendingPackage(): void {
   clearPendingUpdateInfo();
-  useAppStore.getState().resetDownloadState();
 }
 
 /**

@@ -58,64 +58,7 @@ export default {
 
   // 설정
   skin: {
-    gugugagaScene: '구구가가의 설원',
-    bbDubaiCharacterTitle: '달의 관리 AI',
-    battleEditorShortcut: '편성 및 전투 편집기',
-    battleEditorOpenFailed:
-      '편집기를 시작하지 못했습니다. MaaFGO 폴더에서 打开编队编辑器.cmd를 두 번 클릭해 다시 시도하세요.',
-    bbDubaiDialogue: {
-      trigger: 'BB와 대화하기',
-      idle: [
-        '멍하니 있는 것도 일과예요, 선배? 그럼 만점 드릴게요.',
-        '아직 편성 고민 중이세요? 천천히 고르세요. 시간 안 재고 있으니까요. …아마도.',
-        '달에선 아무도 저한테 일찍 자라고 안 해요. 선배는 하품부터 숨기셔야겠지만요.',
-        '응? 방금 제가 웃었다고요? 선배가 잘못 본 거겠죠.',
-        '조용하네요. …선배가 있으니 이대로도 괜찮아요.',
-        '선배, 일어나서 물 좀 마시고 오세요. 화면은 제가 봐 드릴게요.',
-        '오늘 밤 문 두바이의 테라스는 비어 있어요. 가고 싶어요? 제 기분 봐서요♡',
-        '시간이 나면 굳이 할 일을 만드는군요, 인간은. 재미있네요.',
-        '아, 그 표정. 선배가 한숨 쉬기까지 앞으로 3초.',
-        '저번에 선배가 ‘한 판만 더’라고 했을 때 시계를 좀 앞당겨 둘 걸 그랬어요.',
-        '내일 일은 내일 해도 되잖아요. 제가 허락해야 쉬실 거예요?',
-        '자리 비우시면 제가 봐 드릴게요. …그 틈에 주회하러 가면 안 돼요.',
-      ],
-      click: [
-        '응? 저요? 드디어 조용히 감상하는 법을 배우신 줄 알았는데.',
-        '이젠 아주 편하게 콕콕 누르시네요. 이번엔 제 차례예요, 선배?',
-        '무슨 일이에요? 선배라고 불러 달라고요? …앗, 방금 불렀네요.',
-        '대답해 드릴까 말까 고민 중이었어요. 좋아요, 오늘은 운이 좋으시네요.',
-        '도와 달라고요? 좋아요. 어디서 포기하셨는지부터 말해 볼래요?',
-        '잠깐만요. …농담이에요. 선배 오기 전에 다 끝냈거든요.',
-        '인사하려면 하세요. 설마 제가 먼저 인사해 주길 기다렸어요, 선배?',
-        '오늘은 기운이 넘치네요. 어라, 제가 칭찬하는 게 그렇게 뜻밖이에요?',
-        '경계도 없이 다가오시네요. 오늘 제가 장난치고 싶으면 어쩌시려고요?',
-        '칭찬받고 싶어요? 그럼 성과부터 보여 주세요. 저를 콕콕 누르는 건 빼고요.',
-        '여기 있어요. 얼마나 기다리게 하면 선배가 걱정하실까 싶어서요.',
-        '또 오셨어요? …오지 말라고는 안 했어요. 좀 더 가까이 앉으세요.',
-      ],
-      start: '그럼 시작할까요? 선배, 이제부터 제가 얼마나 잘하는지 똑똑히 보세요.',
-      success: '다 끝났어요. 선배도 수고하셨어요. …뭐예요, 한 번 더 말해 달라고요?',
-      failure: {
-        unknown: '작업을 마치지 못했어요. 선배, ‘실행 로그’를 확인해 주세요.',
-        submission: '등록되지 않은 작업이 있어요. ‘실행 로그’에서 원인을 확인해 주세요.',
-        controller: '기기에 연결하지 못했어요. ‘실행 로그’에서 원인을 확인해 주세요.',
-        resource: '리소스를 불러오지 못했어요. ‘실행 로그’에서 원인을 확인해 주세요.',
-        agent: '작업 도우미(Agent)를 시작하지 못했어요. ‘실행 로그’를 확인해 주세요.',
-      },
-    },
     instanceNav: '인스턴스',
-    taskCount: '활성 작업 {{count}}개',
-    regionLabel: '스킨 친구',
-    state: {
-      idle: '대기 중',
-      running: '실행 중',
-      success: '완료',
-      error: '실행 실패',
-    },
-    feed: '흰밥 주기',
-    poke: '웃음 재생',
-    cheer: '응원하기',
-    reducedMotion: '움직임을 줄였습니다',
   },
 
   settings: {
@@ -123,38 +66,15 @@ export default {
     appearance: '외관',
     hotkeys: '단축키',
     general: '일반',
-    scheduledUpdateCheck: '예약 업데이트 확인',
-    scheduledUpdateCheckTime: '매일 확인 시간 (현지 시간)',
     taskSettings: '작업 설정',
     taskSettingsEmpty: '표시할 수 있는 설정 항목이 없습니다',
     language: '언어',
-    backgroundImage: '배경 이미지',
-    backgroundOpacity: '배경 불투명도',
-    selectBackgroundImage: '배경 선택',
-    removeBackgroundImage: '배경 제거',
     languageSystem: '시스템',
     theme: '테마',
     themeLight: '라이트',
     themeDark: '다크',
     accentColor: '강조 색상',
     themeSystem: '시스템 설정',
-    skin: '기본 제공 스킨',
-    skinHint:
-      '작업 공간의 색상과 캐릭터 스티커를 선택하세요. 미리보기에서 캐릭터의 동작을 볼 수 있습니다.',
-    skinExtras: '기타 스킨',
-    skinAssetLicense: '소재 출처 및 라이선스',
-    skinDefault: '기본값',
-    skinDeepseek: '파란 뚱보 고래',
-    skinNaiwa: '나이와',
-    skinGugugaga: '구구가가',
-    skinBbDubai: 'BB 두바이',
-    skinBbDubaiAnimated: 'BB 애니메이션 재생',
-    skinBbDubaiAnimatedHint:
-      '작업 실행 중에도 소리 없이 반복 재생합니다. 이 설정을 끄거나 움직임 줄이기를 켜면 정지 이미지가 표시됩니다.',
-    skinChaldeaCommand: '칼데아 지휘실',
-    skinReducedMotion: '스킨 움직임 줄이기',
-    skinReducedMotionHint: '반복되는 움직임을 줄입니다. 시스템의 동작 줄이기 설정도 적용됩니다.',
-    skinPreview: '스킨 미리보기',
     showOptionPreview: '옵션 미리보기 표시',
     showOptionPreviewHint: '작업 목록에 옵션의 빠른 미리보기를 표시합니다',
     openLogDir: '로그 폴더 열기',
@@ -798,22 +718,6 @@ export default {
     viewAgain: '공지사항 보기',
   },
 
-  // 신규 사용자 가이드
-  onboarding: {
-    title: '기기 연결',
-    message:
-      '오른쪽 "연결 설정" 패널에서 기기를 선택하고 리소스를 로드하면 작업을 실행할 준비가 완료됩니다.',
-    addTaskTitle: '작업 추가',
-    addTaskMessage: '여기를 클릭하여 사용 가능한 작업을 확인하고 필요한 작업을 목록에 추가하세요.',
-    tabBarTitle: '여러 구성 관리',
-    tabBarMessage:
-      '상단 탭을 사용하여 구성을 새로 만들거나 전환할 수 있습니다. 예를 들어 하나는 일상 자동화용, 다른 하나는 실시간 유틸리티용으로 사용하며, 각 구성은 독립적인 작업과 기기 설정을 가집니다.',
-    next: '다음',
-    prev: '이전',
-    gotIt: '알겠습니다',
-    skipDev: '건너뛰기 (DEV)',
-  },
-
   // 인스턴스
   instance: {
     defaultName: '설정',
@@ -826,37 +730,7 @@ export default {
 
   // 대시보드
   dashboard: {
-    title: '대시보드',
-    toggle: '대시보드 보기',
-    exit: '대시보드 나가기',
-    instances: '개의 인스턴스',
-    noInstances: '인스턴스가 없습니다',
-    running: '실행 중',
-    succeeded: '완료',
-    failed: '실패',
     noEnabledTasks: '활성화된 작업이 없습니다',
-    alignLeft: '왼쪽 정렬',
-    alignCenter: '가운데 정렬',
-    alignRight: '오른쪽 정렬',
-    zoomIn: '확대',
-    zoomOut: '축소',
-  },
-
-  // 최근 닫은 탭
-  recentlyClosed: {
-    title: '최근에 닫은 탭',
-    empty: '최근에 닫은 탭이 없습니다',
-    reopen: '다시 열기',
-    remove: '목록에서 삭제',
-    clearAll: '모두 지우기',
-    clearAllConfirmTitle: '최근에 닫은 탭 지우기',
-    clearAllConfirmMessage: '최근에 닫은 탭 목록을 모두 지우시겠습니까?',
-    justNow: '방금',
-    minutesAgo: '{{count}}분 전',
-    hoursAgo: '{{count}}시간 전',
-    daysAgo: '{{count}}일 전',
-    noTasks: '작업 없음',
-    tasksCount: '{{first}} 외 {{count}}개 작업',
   },
 
   // MirrorChyan 업데이트

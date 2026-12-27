@@ -14,7 +14,6 @@ import {
 import type {
   LegacyActionConfig,
   MxuConfig,
-  RecentlyClosedInstance,
   SavedTask,
 } from '@/types/config';
 import {
@@ -22,11 +21,9 @@ import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
   defaultAddTaskPanelHeight,
   defaultMirrorChyanSettings,
-  defaultScheduledUpdateCheckTime,
   defaultScreenshotFrameRate,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
-  normalizeScheduledUpdateCheckTime,
 } from '@/types/config';
 import type {
   ActionConfig,
@@ -71,7 +68,6 @@ import {
   patchWebUILayout,
 } from '@/services/appearanceStorage';
 import { isTauri } from '@/utils/paths';
-import { DEFAULT_BUILTIN_SKIN_ID, normalizeBuiltinSkinId } from '@/skins/types';
 import {
   convertPresetOptionValue,
   generateId,
@@ -102,12 +98,6 @@ import {
 import { setLogSecretProvider, redactLogText } from '@/utils/logSecrets';
 // 从独立模块导入类型和辅助函数
 import type { AppState, LogEntry, TaskRunStatus } from './types';
-
-/** 低于该速度（字节/秒）视为慢速下载 */
-const SLOW_DOWNLOAD_SPEED_BPS = 1024 * 1024;
-
-/** 慢速需要持续这么久才认定为「确实慢」，避免下载刚开始时误报 */
-export const SLOW_DOWNLOAD_DURATION_MS = 5000;
 
 /**
  * 规范化定时策略：仅保留 times（分钟精度）字段，丢弃旧版整点 hours 字段。
@@ -229,9 +219,6 @@ function forwardLogToStdout(message: string) {
 // 重新导出类型供外部使用
 export type {
   DownloadProgress,
-  DownloadStatus,
-  InstallStatus,
-  JustUpdatedInfo,
   Language,
   LogEntry,
   LogType,
@@ -241,9 +228,6 @@ export type {
   Theme,
   UpdateInfo,
 } from './types';
-
-// 最近关闭列表最大条目数
-const MAX_RECENTLY_CLOSED = 30;
 
 // 任务折叠状态：本端视图与写回共享配置的值分开管理，见 TaskViewStateSync
 const taskViewSync = new TaskViewStateSync();
@@ -257,12 +241,7 @@ export const useAppStore = create<AppState>()(
     // 主题和语言
     theme: 'light',
     accentColor: 'emerald',
-    skinId: DEFAULT_BUILTIN_SKIN_ID,
-    skinReducedMotion: false,
-    skinBbDubaiAnimated: true,
     language: 'system',
-    backgroundImage: undefined,
-    backgroundOpacity: 50,
     confirmBeforeDelete: false,
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: false,
@@ -282,35 +261,10 @@ export const useAppStore = create<AppState>()(
       applyTheme(mode, accent);
       if (!isTauri()) patchWebUIAppearance({ accentColor: accent });
     },
-    setSkinId: (skinId) => {
-      if (isSingleInstanceFeatureNav(get().projectInterface)) return;
-      const normalized = normalizeBuiltinSkinId(skinId);
-      set({ skinId: normalized });
-      if (!isTauri()) patchWebUIAppearance({ skinId: normalized });
-    },
-    setSkinReducedMotion: (enabled) => {
-      const normalized = enabled === true;
-      set({ skinReducedMotion: normalized });
-      if (!isTauri()) patchWebUIAppearance({ skinReducedMotion: normalized });
-    },
-    setSkinBbDubaiAnimated: (animated) => {
-      set({ skinBbDubaiAnimated: animated });
-      if (!isTauri()) patchWebUIAppearance({ skinBbDubaiAnimated: animated });
-    },
     setLanguage: (lang) => {
       set({ language: lang });
       setI18nLanguage(lang);
       if (!isTauri()) patchWebUIAppearance({ language: lang });
-    },
-    setBackgroundImage: (path) => {
-      if (isSingleInstanceFeatureNav(get().projectInterface)) return;
-      set({ backgroundImage: path });
-      if (!isTauri()) patchWebUIAppearance({ backgroundImage: path });
-    },
-    setBackgroundOpacity: (opacity) => {
-      const clamped = Math.max(0, Math.min(100, opacity));
-      set({ backgroundOpacity: clamped });
-      if (!isTauri()) patchWebUIAppearance({ backgroundOpacity: clamped });
     },
     setConfirmBeforeDelete: (enabled) => set({ confirmBeforeDelete: enabled }),
     setMaxLogsPerInstance: (value) => {
@@ -536,7 +490,6 @@ export const useAppStore = create<AppState>()(
           // 有预设时不自动展开添加任务面板，由预设选择器引导用户
           showAddTaskPanel: !hasPresets,
           animatingTaskIds: [...state.animatingTaskIds, ...newTaskIds],
-          animatingTabIds: [...state.animatingTabIds, id], // 添加到标签页进入动画列表
           selectedController: newSelectedController,
           selectedResource: newSelectedResource,
         };
@@ -557,39 +510,6 @@ export const useAppStore = create<AppState>()(
           newActiveId = newInstances.length > 0 ? newInstances[0].id : null;
         }
 
-        // 将关闭的实例添加到最近关闭列表
-        let newRecentlyClosed = state.recentlyClosed;
-        if (instanceToClose) {
-          const closedRecord: RecentlyClosedInstance = {
-            id: instanceToClose.id,
-            name: instanceToClose.name,
-            closedAt: Date.now(),
-            controllerId: instanceToClose.controllerId,
-            resourceId: instanceToClose.resourceId,
-            controllerName: instanceToClose.controllerName,
-            resourceName: instanceToClose.resourceName,
-            savedDevice: instanceToClose.savedDevice,
-            tasks: instanceToClose.selectedTasks.map((t) => ({
-              id: t.id,
-              taskName: t.taskName,
-              customName: t.customName,
-              enabled: t.enabled,
-              enabledByController: cacheTaskEnabledForController(
-                t.enabledByController,
-                instanceToClose.controllerName,
-                t.enabled,
-              ),
-              optionValues: t.optionValues,
-              expanded: t.expanded,
-              collapsedOptions: t.collapsedOptions,
-            })),
-            schedulePolicies: instanceToClose.schedulePolicies,
-            preActions: instanceToClose.preActions,
-          };
-          // 添加到列表头部，并限制最大条目数
-          newRecentlyClosed = [closedRecord, ...state.recentlyClosed].slice(0, MAX_RECENTLY_CLOSED);
-        }
-
         // 如果删除的实例是"启动后自动执行"的目标实例，重置自动执行设置并记录被删名称
         const autoStartUpdate: Partial<AppState> = {};
         if (state.autoStartInstanceId === id) {
@@ -601,7 +521,6 @@ export const useAppStore = create<AppState>()(
         return {
           instances: newInstances,
           activeInstanceId: newActiveId,
-          recentlyClosed: newRecentlyClosed,
           ...autoStartUpdate,
         };
       });
@@ -1057,15 +976,6 @@ export const useAppStore = create<AppState>()(
     },
 
     globalOptionValues: {},
-    modelLists: {},
-    cacheModelList: (passwordOption, baseUrl, models) =>
-      set((state) => ({
-        modelLists: {
-          ...state.modelLists,
-          [passwordOption]: { ...state.modelLists[passwordOption], [baseUrl]: models },
-        },
-      })),
-
     setGlobalOptionValue: (optionKey, value) => {
       const pi = get().projectInterface;
 
@@ -1102,11 +1012,6 @@ export const useAppStore = create<AppState>()(
           }
         }
 
-        if (Object.prototype.hasOwnProperty.call(state.modelLists, optionKey)) {
-          const modelLists = { ...state.modelLists };
-          delete modelLists[optionKey];
-          return { globalOptionValues: newValues, modelLists };
-        }
         return { globalOptionValues: newValues };
       });
     },
@@ -1437,7 +1342,6 @@ export const useAppStore = create<AppState>()(
         selectedResource: nextResource,
         presetInitialized: true,
         singleInstanceMigrated: true,
-        dashboardView: false,
         // 若用户之前配置了自动启动实例，迁移后指向合并后的唯一实例
         ...(latestState.autoStartInstanceId ? { autoStartInstanceId: consolidated.id } : {}),
       });
@@ -1551,34 +1455,6 @@ export const useAppStore = create<AppState>()(
       set((state) => ({
         animatingTaskIds: state.animatingTaskIds.filter((id) => id !== taskId),
       })),
-
-    // 标签页动画状态
-    animatingTabIds: [],
-    closingTabIds: [],
-    removeAnimatingTabId: (tabId) =>
-      set((state) => ({
-        animatingTabIds: state.animatingTabIds.filter((id) => id !== tabId),
-      })),
-    startTabCloseAnimation: (tabId) => {
-      const state = get();
-      if (state.instances.length <= 1) return; // 最后一个标签不能关闭
-
-      // 添加到关闭动画列表
-      set((s) => ({
-        closingTabIds: [...s.closingTabIds, tabId],
-      }));
-
-      // 动画结束后真正删除
-      setTimeout(() => {
-        const currentState = get();
-        // 从关闭动画列表移除
-        set((s) => ({
-          closingTabIds: s.closingTabIds.filter((id) => id !== tabId),
-        }));
-        // 调用原始的 removeInstance
-        currentState.removeInstance(tabId);
-      }, 120); // 与 CSS 动画时长一致
-    },
 
     // 新增任务名称列表（会持久化到配置文件）
     newTaskNames: [],
@@ -1795,19 +1671,7 @@ export const useAppStore = create<AppState>()(
       const effectiveTheme = localAppearance?.theme ?? config.settings.theme;
       const personal = isSingleInstanceFeatureNav(get().projectInterface);
       const effectiveAccentColor = personal ? 'deepsea' : localAppearance?.accentColor ?? configAccentColor;
-      const effectiveSkinId = personal ? 'default' : normalizeBuiltinSkinId(
-        localAppearance ? localAppearance.skinId : config.settings.skinId,
-      );
-      const effectiveSkinReducedMotion =
-        (localAppearance
-          ? localAppearance.skinReducedMotion
-          : config.settings.skinReducedMotion) === true;
       const effectiveLanguage = localAppearance?.language ?? config.settings.language;
-      const effectiveBgImage = personal ? undefined : localAppearance
-        ? localAppearance.backgroundImage
-        : config.settings.backgroundImage;
-      const effectiveBgOpacity =
-        localAppearance?.backgroundOpacity ?? config.settings.backgroundOpacity ?? 50;
       const effectiveCustomAccents = personal ? [] : localAppearance?.customAccents ?? config.customAccents ?? [];
 
       // 加载自定义强调色
@@ -1831,22 +1695,10 @@ export const useAppStore = create<AppState>()(
         activeInstanceId,
         theme: effectiveTheme,
         accentColor: effectiveAccentColor,
-        skinId: effectiveSkinId,
-        skinReducedMotion: effectiveSkinReducedMotion,
-        skinBbDubaiAnimated: !personal &&
-          (localAppearance
-            ? localAppearance.skinBbDubaiAnimated
-            : config.settings.skinBbDubaiAnimated) !== false,
         language: effectiveLanguage,
-        backgroundImage: effectiveBgImage,
-        backgroundOpacity: effectiveBgOpacity,
         confirmBeforeDelete: config.settings.confirmBeforeDelete ?? false,
         maxLogsPerInstance: config.settings.maxLogsPerInstance ?? DEFAULT_MAX_LOGS_PER_INSTANCE,
         autoClearLogsOnLaunch: config.settings.autoClearLogsOnLaunch ?? false,
-        scheduledUpdateCheckEnabled: config.settings.scheduledUpdateCheckEnabled === true,
-        scheduledUpdateCheckTime: normalizeScheduledUpdateCheckTime(
-          config.settings.scheduledUpdateCheckTime,
-        ),
         // 默认开启；调试 / 开发版本强制关闭
         helpImproveSoftware: isTelemetryBlockedByBuild(get().projectInterface)
           ? false
@@ -1900,24 +1752,12 @@ export const useAppStore = create<AppState>()(
         autoStartRemovedInstanceName: config.settings.autoStartRemovedInstanceName,
         minimizeToTray: config.settings.minimizeToTray ?? false,
         singleInstance: config.settings.singleInstance ?? true,
-        onboardingCompleted: config.settings.onboardingCompleted ?? false,
         preActionConnectDelaySec: config.settings.preActionConnectDelaySec ?? 5,
         hotkeys: config.settings.hotkeys ?? {
           startTasks: 'F10',
           stopTasks: 'F11',
           globalEnabled: false,
         },
-        recentlyClosed: (config.recentlyClosed || []).map((rc) => ({
-          ...rc,
-          tasks: rc.tasks.map((t) =>
-            isMxuSpecialTask(t.taskName)
-              ? t
-              : {
-                  ...t,
-                  optionValues: restoreOptionValuesFromConfig(t.optionValues, pi, pi?.name),
-                },
-          ),
-        })),
         // 记录新增任务，并在有新增时自动展开添加任务面板
         newTaskNames: detectedNewTaskNames,
         showAddTaskPanel: detectedNewTaskNames.length > 0,
@@ -1970,7 +1810,6 @@ export const useAppStore = create<AppState>()(
           return config.lastFeaturePage;
         })(),
         // 全局任务设置值：以 global_option 的默认值为基底，合并已保存值（保存值优先）
-        modelLists: config.modelLists ?? {},
         globalOptionValues: (() => {
           const globalKeys = pi?.global_option;
           const projectName = pi?.name;
@@ -2425,11 +2264,6 @@ export const useAppStore = create<AppState>()(
       if (!isTauri()) patchWebUILayout({ screenshotPanelExpanded: expanded });
     },
 
-    // 中控台视图模式
-    dashboardView: false,
-    setDashboardView: (enabled) => set({ dashboardView: enabled }),
-    toggleDashboardView: () => set((state) => ({ dashboardView: !state.dashboardView })),
-
     // 窗口大小
     windowSize: defaultWindowSize,
     setWindowSize: (size) => {
@@ -2458,13 +2292,6 @@ export const useAppStore = create<AppState>()(
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, autoUpdateEnabled: enabled },
       })),
-
-    // 定时检查更新
-    scheduledUpdateCheckEnabled: false,
-    scheduledUpdateCheckTime: defaultScheduledUpdateCheckTime,
-    setScheduledUpdateCheckEnabled: (enabled) => set({ scheduledUpdateCheckEnabled: enabled }),
-    setScheduledUpdateCheckTime: (time) =>
-      set({ scheduledUpdateCheckTime: normalizeScheduledUpdateCheckTime(time) }),
 
     // 代理设置
     proxySettings: undefined,
@@ -2517,10 +2344,6 @@ export const useAppStore = create<AppState>()(
     isAutoStartMode: false,
     setIsAutoStartMode: (mode) => set({ isAutoStartMode: mode }),
 
-    // 本次进程内自动执行的任务是否已成功启动过
-    autoTasksRanInSession: false,
-    setAutoTasksRanInSession: (ran) => set({ autoTasksRanInSession: ran }),
-
     // 启动后自动执行的实例 ID
     autoStartInstanceId: undefined,
     setAutoStartInstanceId: (id) =>
@@ -2555,131 +2378,8 @@ export const useAppStore = create<AppState>()(
     singleInstance: true,
     setSingleInstance: (enabled) => set({ singleInstance: enabled }),
 
-    // 新用户引导
-    onboardingCompleted: false,
-    setOnboardingCompleted: (completed) => set({ onboardingCompleted: completed }),
-
     // 前置动作连接延迟（默认 5 秒）
     preActionConnectDelaySec: 5,
-
-    // 更新检查状态
-    updateInfo: null,
-    updateCheckLoading: false,
-    showUpdateDialog: false,
-    setUpdateInfo: (info) => set({ updateInfo: info }),
-    setUpdateCheckLoading: (loading) => set({ updateCheckLoading: loading }),
-    setShowUpdateDialog: (show) => set({ showUpdateDialog: show }),
-
-    // 下载状态
-    downloadStatus: 'idle',
-    downloadProgress: null,
-    downloadSavePath: null,
-    slowDownloadSince: null,
-    // 每次状态变化都重置慢速计时：'downloading' 表示新一轮下载开始，其余状态表示下载已结束
-    setDownloadStatus: (status) => set({ downloadStatus: status, slowDownloadSince: null }),
-    // 要求 downloadedSize > 0 才起算：下载开始前先写入的那条 speed 为 0 的占位进度，
-    // 以及 Rust 建连/重定向期间（进度事件还没开始推送）都不应计入慢速时长
-    setDownloadProgress: (progress) =>
-      set((state) => ({
-        downloadProgress: progress,
-        slowDownloadSince:
-          progress && progress.downloadedSize > 0 && progress.speed < SLOW_DOWNLOAD_SPEED_BPS
-            ? (state.slowDownloadSince ?? Date.now())
-            : null,
-      })),
-    setDownloadSavePath: (path) => set({ downloadSavePath: path }),
-    resetDownloadState: () =>
-      set({
-        downloadStatus: 'idle',
-        downloadProgress: null,
-        downloadSavePath: null,
-        slowDownloadSince: null,
-      }),
-
-    // 安装状态
-    showInstallConfirmModal: false,
-    installStatus: 'idle',
-    installError: null,
-    justUpdatedInfo: null,
-    setShowInstallConfirmModal: (show) =>
-      set({
-        showInstallConfirmModal: show,
-        // 打开模态框时自动关闭更新气泡
-        ...(show && { showUpdateDialog: false }),
-      }),
-    setInstallStatus: (status) => set({ installStatus: status }),
-    setInstallError: (error) => set({ installError: error }),
-    setJustUpdatedInfo: (info) => set({ justUpdatedInfo: info }),
-    autoInstallPending: false,
-    setAutoInstallPending: (pending) => set({ autoInstallPending: pending }),
-    resetInstallState: () =>
-      set({
-        installStatus: 'idle',
-        installError: null,
-        autoInstallPending: false,
-      }),
-
-    // 最近关闭的实例
-    recentlyClosed: [],
-
-    reopenRecentlyClosed: (id) => {
-      const state = get();
-      const closedInstance = state.recentlyClosed.find((i) => i.id === id);
-      if (!closedInstance) return null;
-
-      const pi = state.projectInterface;
-
-      const newId = generateId();
-      const newInstance: Instance = {
-        id: newId,
-        name: closedInstance.name,
-        controllerId: closedInstance.controllerId,
-        resourceId: closedInstance.resourceId,
-        controllerName: closedInstance.controllerName,
-        resourceName: closedInstance.resourceName,
-        savedDevice: closedInstance.savedDevice,
-        selectedTasks: closedInstance.tasks.map((t) => ({
-          id: generateId(),
-          taskName: t.taskName,
-          customName: t.customName,
-          enabled: t.enabled,
-          enabledByController: t.enabledByController ? { ...t.enabledByController } : undefined,
-          optionValues: restoreOptionValuesFromConfig(t.optionValues, pi, pi?.name),
-          expanded: t.expanded ?? false,
-          collapsedOptions: t.collapsedOptions ? { ...t.collapsedOptions } : undefined,
-        })),
-        isRunning: false,
-        schedulePolicies: normalizeSchedulePolicies(closedInstance),
-        preActions: migratePreActions(closedInstance),
-      };
-
-      // 恢复选中的控制器和资源状态
-      const newSelectedController = { ...state.selectedController };
-      const newSelectedResource = { ...state.selectedResource };
-      if (closedInstance.controllerName) {
-        newSelectedController[newId] = closedInstance.controllerName;
-      }
-      if (closedInstance.resourceName) {
-        newSelectedResource[newId] = closedInstance.resourceName;
-      }
-
-      set({
-        instances: [...state.instances, newInstance],
-        activeInstanceId: newId,
-        recentlyClosed: state.recentlyClosed.filter((i) => i.id !== id),
-        selectedController: newSelectedController,
-        selectedResource: newSelectedResource,
-      });
-
-      return newId;
-    },
-
-    removeFromRecentlyClosed: (id) =>
-      set((state) => ({
-        recentlyClosed: state.recentlyClosed.filter((i) => i.id !== id),
-      })),
-
-    clearRecentlyClosed: () => set({ recentlyClosed: [] }),
 
     // 任务运行状态（只读缓存，由 restoreBackendStates 填充）
     instanceTaskRunStatus: {},
@@ -2956,18 +2656,10 @@ function generateConfig(): MxuConfig {
         settings: {
           theme: ba?.theme ?? state.theme,
           accentColor: ba?.accentColor ?? state.accentColor,
-          skinId: normalizeBuiltinSkinId(_isWebUI ? ba?.skinId : state.skinId),
-          skinReducedMotion: (_isWebUI ? ba?.skinReducedMotion : state.skinReducedMotion) === true,
-          skinBbDubaiAnimated:
-            (_isWebUI ? ba?.skinBbDubaiAnimated : state.skinBbDubaiAnimated) !== false,
           language: ba?.language ?? state.language,
-          backgroundImage: ba?.backgroundImage ?? state.backgroundImage,
-          backgroundOpacity: ba?.backgroundOpacity ?? state.backgroundOpacity,
           confirmBeforeDelete: state.confirmBeforeDelete,
           maxLogsPerInstance: state.maxLogsPerInstance,
           autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
-          scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
-          scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
           helpImproveSoftware: state.helpImproveSoftware,
           windowSize: bl?.windowSize ?? state.windowSize,
           windowPosition: bl?.windowPosition ?? state.windowPosition,
@@ -2996,7 +2688,6 @@ function generateConfig(): MxuConfig {
           autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
           minimizeToTray: state.minimizeToTray,
           singleInstance: state.singleInstance,
-          onboardingCompleted: state.onboardingCompleted,
           preActionConnectDelaySec: state.preActionConnectDelaySec,
           hotkeys: state.hotkeys,
         },
@@ -3004,11 +2695,6 @@ function generateConfig(): MxuConfig {
       };
     })(),
     globalOptionValues: persistOptionValues(state.globalOptionValues, pi, projectName),
-    ...(Object.keys(state.modelLists).length ? { modelLists: state.modelLists } : {}),
-    recentlyClosed: state.recentlyClosed.map((rc) => ({
-      ...rc,
-      tasks: persistTasks(rc.tasks),
-    })),
     interfaceTaskSnapshot: state.projectInterface?.task.map((t) => t.name) || [],
     newTaskNames: state.newTaskNames,
     lastActiveInstanceId: state.activeInstanceId || undefined,
@@ -3056,13 +2742,9 @@ useAppStore.subscribe(
     instances: state.instances,
     activeInstanceId: state.activeInstanceId,
     globalOptionValues: state.globalOptionValues,
-    modelLists: state.modelLists,
     ...(!_isWebUI && {
       theme: state.theme,
       accentColor: state.accentColor,
-      skinId: state.skinId,
-      skinReducedMotion: state.skinReducedMotion,
-      skinBbDubaiAnimated: state.skinBbDubaiAnimated,
       language: state.language,
       customAccents: state.customAccents,
       windowSize: state.windowSize,
@@ -3081,8 +2763,6 @@ useAppStore.subscribe(
     autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
     helpImproveSoftware: state.helpImproveSoftware,
     mirrorChyanSettings: state.mirrorChyanSettings,
-    scheduledUpdateCheckEnabled: state.scheduledUpdateCheckEnabled,
-    scheduledUpdateCheckTime: state.scheduledUpdateCheckTime,
     proxySettings: state.proxySettings,
     welcomeShownHash: state.welcomeShownHash,
     devMode: state.devMode,
@@ -3095,9 +2775,7 @@ useAppStore.subscribe(
     autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
     minimizeToTray: state.minimizeToTray,
     singleInstance: state.singleInstance,
-    onboardingCompleted: state.onboardingCompleted,
     hotkeys: state.hotkeys,
-    recentlyClosed: state.recentlyClosed,
     newTaskNames: state.newTaskNames,
     presetInitialized: state.presetInitialized,
     singleInstanceMigrated: state.singleInstanceMigrated,

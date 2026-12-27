@@ -15,7 +15,7 @@ import { useAppStore, type LogType } from '@/stores/appStore';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { isTauri } from '@/utils/paths';
 import { useExportLogs } from '@/utils/useExportLogs';
-import { ExportLogsModal } from './settings/ExportLogsModal';
+import { ExportLogsModal } from './ExportLogsModal';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { getCurrentLogFileName, loggers } from '@/utils/logger';
 import { getAllLogsFromBackend } from '@/utils/logStdout';

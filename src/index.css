@@ -294,77 +294,12 @@ body {
   }
 }
 
-/* 从顶部滑入（中控台进入） */
-@keyframes slideInFromTop {
-  from {
-    opacity: 0;
-    transform: translateY(-24px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 滑出到顶部（中控台退出） */
-@keyframes slideOutToTop {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-24px);
-  }
-}
-
 .page-slide-right-enter {
   animation: slideInFromRight 150ms ease-out forwards;
 }
 
 .page-slide-right-exit {
   animation: slideOutToRight 120ms ease-in forwards;
-}
-
-.page-slide-top-enter {
-  animation: slideInFromTop 150ms ease-out forwards;
-}
-
-.page-slide-top-exit {
-  animation: slideOutToTop 120ms ease-in forwards;
-}
-
-/* Tab animations */
-@keyframes tabFadeIn {
-  from {
-    opacity: 0;
-    transform: scaleX(0.8);
-  }
-  to {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-}
-
-@keyframes tabFadeOut {
-  from {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-  to {
-    opacity: 0;
-    transform: scaleX(0.8);
-  }
-}
-
-.tab-fade-in {
-  animation: tabFadeIn 150ms ease-out forwards;
-  transform-origin: left center;
-}
-
-.tab-fade-out {
-  animation: tabFadeOut 120ms ease-in forwards;
-  transform-origin: left center;
 }
 
 /* Focus content styling in logs panel */
@@ -448,85 +383,4 @@ body {
 .focus-content h6 {
   margin: 0.5rem 0 0.25rem 0;
   font-weight: 600;
-}
-
-/* driver.js 引导样式覆盖 - 匹配项目主题 */
-.mxu-onboarding-popover.driver-popover {
-  background-color: var(--color-accent);
-  color: white;
-}
-
-.mxu-onboarding-popover .driver-popover-title {
-  color: white;
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.mxu-onboarding-popover .driver-popover-description {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 0.75rem;
-  line-height: 1.5;
-}
-
-.mxu-onboarding-popover .driver-popover-close-btn {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.mxu-onboarding-popover .driver-popover-close-btn:hover {
-  color: white;
-}
-
-.mxu-onboarding-popover .driver-popover-arrow-side-left {
-  border-left-color: var(--color-accent);
-}
-
-.mxu-onboarding-popover .driver-popover-arrow-side-right {
-  border-right-color: var(--color-accent);
-}
-
-.mxu-onboarding-popover .driver-popover-arrow-side-top {
-  border-top-color: var(--color-accent);
-}
-
-.mxu-onboarding-popover .driver-popover-arrow-side-bottom {
-  border-bottom-color: var(--color-accent);
-}
-
-/* className 不能包含 "driver-popover"，否则会被 driver.js 的事件嗅探吞掉点击 */
-.mxu-onboarding-popover .mxu-onboarding-skip {
-  margin-right: auto;
-}
-
-/* 背景图片模式下让UI元素背景半透明 */
-.has-background-image {
-  --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 45%, transparent);
-  --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 40%, transparent);
-  --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 40%, transparent);
-  --mxu-bg-hover: color-mix(in srgb, var(--color-bg-hover) 40%, transparent);
-}
-
-/* 悬浮层（下拉、弹出面板、抽屉、模态框）：比页面面板更实并叠加毛玻璃，
-   避免壁纸透过来干扰读字。借变量继承让浮层内部的 hover 态跟随同一不透明度。 */
-.has-background-image .mxu-overlay-surface {
-  --mxu-bg-primary: color-mix(in srgb, var(--color-bg-primary) 55%, transparent);
-  --mxu-bg-secondary: color-mix(in srgb, var(--color-bg-secondary) 50%, transparent);
-  --mxu-bg-tertiary: color-mix(in srgb, var(--color-bg-tertiary) 50%, transparent);
-  --mxu-bg-hover: color-mix(in srgb, var(--color-bg-hover) 50%, transparent);
-  backdrop-filter: blur(12px);
-}
-
-.has-background-image .bg-bg-secondary {
-  background-color: var(--mxu-bg-secondary) !important;
-}
-
-.has-background-image .bg-bg-tertiary {
-  background-color: var(--mxu-bg-tertiary) !important;
-}
-
-.has-background-image .bg-bg-hover:hover {
-  background-color: var(--mxu-bg-hover) !important;
-}
-
-.has-background-image .bg-bg-primary {
-  background-color: var(--mxu-bg-primary) !important;
 }

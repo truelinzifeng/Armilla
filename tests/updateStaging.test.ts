@@ -13,14 +13,12 @@ function installer() {
   const dependencies: Record<string, unknown> = {
     '@/stores/appStore': {
       useAppStore: {
-        getState: () => ({
-          resetDownloadState() {
-            calls.push('reset-download');
-          },
-        }),
+        getState: () => ({}),
       },
     },
     '@/utils/logger': { loggers: { app: log } },
+    // Exercise the generic installer. MaaFgo blocks installation before staging.
+    '@/utils/featureNavigation': { isSingleInstanceFeatureNav: () => false },
     '@/utils/pendingUpdateVersion': {},
     '@/utils/paths': { joinPath: posix.join, getCacheDir: async () => '/fixture/cache' },
     '@tauri-apps/api/core': {

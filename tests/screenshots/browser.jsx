@@ -1,21 +1,17 @@
 import React from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { DashboardView } from '@/components/DashboardView';
 import { ScreenshotPanel } from '@/components/ScreenshotPanel';
 import { useAppStore } from '@/stores/appStore';
 import { maaService } from '@/services/maaService';
 import i18n from '@/i18n';
 
-const id = 'dashboard-fixture';
+const id = 'panel-fixture';
 const root = createRoot(document.getElementById('root'));
 const render = (element) => flushSync(() => root.render(element));
 const results = [];
 const check = (name, actual) => results.push({ name, passed: Boolean(actual) });
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(predicate) {
-  for (let i = 0; i < 50 && !predicate(); i++) await settle(20);
-}
 const button = (key) =>
   [...document.querySelectorAll('button')].find((el) => el.title === i18n.t(key));
 // Maps each unrevoked object URL to the label of the fixture frame it shows.
@@ -50,11 +46,8 @@ async function probe() {
     throw Error('Unexpected network access in screenshot fixture');
   };
   let oldFrame = deferred();
-  let lateSubscribe = deferred();
   const leases = new Map();
-  let delaySubscription = false;
   let subscriptions = 0,
-    removals = 0,
     reads = 0;
   let holdFrame = false,
     currentFrame = pixel,
@@ -62,14 +55,9 @@ async function probe() {
   Object.assign(maaService, {
     screenshotSubscribe: async (_instance, subscriber) => {
       subscriptions++;
-      if (delaySubscription) {
-        delaySubscription = false;
-        await lateSubscribe.promise;
-      }
       leases.set(subscriber, Date.now());
     },
     screenshotUnsubscribe: async (_instance, subscriber) => {
-      removals++;
       leases.delete(subscriber);
     },
     getCachedImage: async () => {
@@ -104,141 +92,7 @@ async function probe() {
     instanceTaskStatus: { [id]: 'Running' },
     screenshotFrameRate: '5',
   });
-  render(<DashboardView />);
-  await waitFor(() => button('taskList.stopTasks') && screenshot() === pixel);
-  check(
-    'connected card shows Stop and a live frame',
-    button('taskList.stopTasks') && screenshot() === pixel,
-  );
-  const readsBeforeStreaming = reads;
-  currentFrame = pixel + '#streamed';
-  await settle(1000);
-  check(
-    'replaced Dashboard frames revoke their object URLs',
-    reads > readsBeforeStreaming + 2 && liveUrls.size === 1 && screenshot() === currentFrame,
-  );
-  const anchorClick = HTMLAnchorElement.prototype.click;
-  let savedUrl = null;
-  let savedFrame = null;
-  HTMLAnchorElement.prototype.click = function () {
-    savedUrl = this.href;
-    savedFrame = liveUrls.get(this.href);
-  };
-  const rightClickedFrame = screenshot();
-  document
-    .querySelector('img[alt="Screenshot"]')
-    .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
-  currentFrame = pixel + '#after-menu';
-  await settle(1000);
-  [...document.querySelectorAll('button')]
-    .find((el) => el.textContent.includes(i18n.t('contextMenu.saveScreenshot')))
-    ?.click();
-  HTMLAnchorElement.prototype.click = anchorClick;
-  await settle(1100);
-  check(
-    'saving after newer frames arrive saves the right-clicked frame and later revokes its URL',
-    savedFrame === rightClickedFrame &&
-      screenshot() === currentFrame &&
-      savedUrl &&
-      !liveUrls.has(savedUrl),
-  );
-  // Hold a frame in flight from this connection until its replacement has painted.
-  holdFrame = true;
-  const previousReads = reads;
-  for (let i = 0; i < 12 && reads === previousReads; i++) await settle();
-  check('old capture is in flight before disconnect', reads > previousReads);
-  const removedBeforeDisconnect = removals;
-  const subscribedBeforeDisconnect = subscriptions;
-  useAppStore.getState().setInstanceConnectionStatus(id, 'Disconnected');
-  await settle();
-  check('disconnected active run still has a Stop control', button('taskList.stopTasks'));
-  check(
-    'disconnect releases subscription and clears frame',
-    removals === removedBeforeDisconnect + 1 && !screenshot(),
-  );
-  check('a cleared frame revokes its object URL', liveUrls.size === 0);
-  useAppStore.getState().updateInstance(id, { isRunning: false });
-  await settle();
-  check('disconnected idle card cannot start tasks', !button('taskList.startTasks'));
-  useAppStore.getState().setInstanceResourceLoaded(id, false);
-  holdFrame = false;
-  currentFrame = pixel + '#new';
-  useAppStore.getState().setInstanceConnectionStatus(id, 'Connected');
-  await settle();
-  check('connection waits for resource before enabling Start', !button('taskList.startTasks'));
-  check(
-    'new connection subscribes and paints independently',
-    subscriptions === subscribedBeforeDisconnect + 1 && screenshot() === currentFrame,
-  );
-  const staleDashboardFrame = oldFrame;
-  oldFrame = deferred();
-  holdFrame = true;
-  staleDashboardFrame.resolve(pixel + '#stale');
-  await settle();
-  check('old frame cannot replace the new connection frame', screenshot() === currentFrame);
-  holdFrame = false;
-  oldFrame.resolve(currentFrame);
-  useAppStore.getState().setInstanceResourceLoaded(id, true);
-  await settle();
-  check(
-    'resource restoration enables Start',
-    button('taskList.startTasks') && !button('taskList.startTasks').disabled,
-  );
-
-  // Chromium advances virtual time. Backend TTL is 30s, including at the slowest frame rate.
-  useAppStore.setState({ screenshotFrameRate: '0.033' });
-  await settle();
   const leaseIsLive = () => leases.size === 1 && Date.now() - [...leases.values()][0] < 30_000;
-  await settle(35_000);
-  check('30s frame rate Dashboard keeps its lease beyond backend TTL', leaseIsLive());
-
-  // Two independently mounted cards for the same instance must own distinct subscriptions.
-  render(
-    <>
-      <DashboardView key="one" />
-      <DashboardView key="two" />
-    </>,
-  );
-  await settle();
-  check('simultaneous Dashboard views hold independent subscriptions', leases.size === 2);
-  render(
-    <>
-      <DashboardView key="one" />
-    </>,
-  );
-  await settle();
-  check('closing one view leaves the other subscribed', leaseIsLive());
-
-  delaySubscription = true;
-  useAppStore.setState({ screenshotFrameRate: '5' });
-  await settle();
-  useAppStore.setState({ screenshotFrameRate: '0.033' });
-  await settle();
-  lateSubscribe.resolve();
-  await settle();
-  check('late subscribe acknowledgement cannot leak or remove the newer lease', leaseIsLive());
-
-  lateSubscribe = deferred();
-  delaySubscription = true;
-  useAppStore.setState({ screenshotFrameRate: '5' });
-  await settle();
-  const urlsBeforeUnmount = liveUrls.size;
-  render(null);
-  await settle();
-  check(
-    'unmounting a Dashboard revokes its object URL',
-    urlsBeforeUnmount === 1 && liveUrls.size === 0,
-  );
-  lateSubscribe.resolve();
-  await settle();
-  const unmountedCount = subscriptions;
-  await settle(12_000);
-  check(
-    'unmounted Dashboard releases a late acknowledgement and does not renew',
-    leases.size === 0 && subscriptions === unmountedCount,
-  );
-  // The panel below represents a fresh backend session.
-  leases.clear();
   useAppStore.setState({
     instanceResourceLoaded: { [id]: false },
     sidePanelExpanded: true,
@@ -272,7 +126,7 @@ async function probe() {
   holdFrame = false;
   oldFrame.resolve(currentFrame);
   // A tab switch must transfer the frame loop without waiting for the old 30s timer.
-  const other = 'dashboard-fixture-other';
+  const other = 'panel-fixture-other';
   currentFrame = pixel + '#panel-other';
   useAppStore.setState({
     activeInstanceId: other,

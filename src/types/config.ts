@@ -2,7 +2,6 @@
 
 import type { ActionConfig, OptionValue } from './interface';
 import type { AccentColor, CustomAccent } from '@/themes/types';
-import { DEFAULT_BUILTIN_SKIN_ID, type BuiltinSkinId } from '@/skins/types';
 
 export const DEFAULT_MAX_LOGS_PER_INSTANCE = 500;
 
@@ -90,23 +89,6 @@ export interface WindowPosition {
   y: number;
 }
 
-// 最近关闭的实例记录
-export interface RecentlyClosedInstance {
-  id: string; // 原实例 ID
-  name: string; // 实例名称
-  closedAt: number; // 关闭时间戳
-  controllerId?: string;
-  resourceId?: string;
-  controllerName?: string;
-  resourceName?: string;
-  savedDevice?: SavedDeviceInfo;
-  tasks: SavedTask[]; // 保存的任务配置
-  schedulePolicies?: SchedulePolicy[]; // 定时执行策略
-  preActions?: ActionConfig[];
-  /** @deprecated 旧版单前置程序字段，仅用于向后兼容读取 */
-  preAction?: LegacyActionConfig;
-}
-
 // MirrorChyan 更新频道
 export type UpdateChannel = 'stable' | 'beta';
 
@@ -142,21 +124,12 @@ export interface HotkeySettings {
 export interface AppSettings {
   theme: 'light' | 'dark' | 'system';
   accentColor?: AccentColor; // 强调色
-  /** 内置皮肤；旧配置或未知标识按 default 处理。 */
-  skinId?: BuiltinSkinId;
-  /** 手动减少皮肤动效；系统的减少动效设置始终优先。 */
-  skinReducedMotion?: boolean;
-  skinBbDubaiAnimated?: boolean;
   language: 'system' | 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR';
-  backgroundImage?: string; // 背景图片路径
-  backgroundOpacity?: number; // 背景图片不透明度 (0-100)
   /** 删除等危险操作是否需要二次确认 */
   confirmBeforeDelete?: boolean;
   /** 每个实例最多保留的日志条数（超出自动丢弃最旧的） */
   maxLogsPerInstance?: number;
   autoClearLogsOnLaunch?: boolean;
-  scheduledUpdateCheckEnabled?: boolean; // 是否每天定时检查更新，默认关闭
-  scheduledUpdateCheckTime?: string; // 每天检查更新的本地时间（HH:mm），默认 08:00
   windowSize?: WindowSize;
   windowPosition?: WindowPosition; // 窗口位置
   mirrorChyan?: MirrorChyanSettings;
@@ -171,7 +144,6 @@ export interface AppSettings {
   rightPanelCollapsed?: boolean; // 右侧面板是否折叠
   addTaskPanelHeight?: number; // 添加任务面板高度
   devMode?: boolean; // 开发模式，启用后允许 F5 刷新 UI
-  onboardingCompleted?: boolean; // 新用户引导是否已完成
   hotkeys?: HotkeySettings; // 快捷键设置
   tcpCompatMode?: boolean; // 通信兼容模式，强制使用 TCP 而非 IPC
   webServerEnabled?: boolean; // Web 服务器是否启用（默认 true，重启生效）
@@ -195,9 +167,6 @@ export interface MxuConfig {
   settings: AppSettings;
   /** 全局任务设置值：用于 interface.global_option 对应的 option */
   globalOptionValues?: Record<string, OptionValue>;
-  /** Per project, keyed by password option name and service URL. Only model IDs are cached. */
-  modelLists?: Record<string, Record<string, string[]>>;
-  recentlyClosed?: RecentlyClosedInstance[]; // 最近关闭的实例列表（最多30条）
   interfaceTaskSnapshot?: string[]; // 保存时 interface.json 中的任务名列表快照，用于检测新增任务
   newTaskNames?: string[]; // 用户尚未查看的新增任务名称列表
   /** 自定义强调色列表 */
@@ -238,14 +207,6 @@ export const defaultWindowSize: WindowSize = {
   width: 1000,
   height: 618,
 };
-
-export const defaultScheduledUpdateCheckTime = '08:00';
-
-export function normalizeScheduledUpdateCheckTime(value: unknown): string {
-  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-    ? value
-    : defaultScheduledUpdateCheckTime;
-}
 
 // 默认 MirrorChyan 设置
 export const defaultMirrorChyanSettings: MirrorChyanSettings = {
@@ -290,15 +251,10 @@ export const defaultConfig: MxuConfig = {
   settings: {
     theme: 'system',
     accentColor: defaultAccentColor,
-    skinId: DEFAULT_BUILTIN_SKIN_ID,
-    skinReducedMotion: false,
-    skinBbDubaiAnimated: true,
     language: 'system',
     confirmBeforeDelete: false,
     maxLogsPerInstance: DEFAULT_MAX_LOGS_PER_INSTANCE,
     autoClearLogsOnLaunch: false,
-    scheduledUpdateCheckEnabled: false,
-    scheduledUpdateCheckTime: defaultScheduledUpdateCheckTime,
     windowSize: defaultWindowSize,
     mirrorChyan: defaultMirrorChyanSettings,
     helpImproveSoftware: true,

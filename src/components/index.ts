@@ -24,20 +24,10 @@ export { AutoWelcomeDialog, ManualWelcomeDialog } from './WelcomeDialog';
 export { DeviceSelector } from './DeviceSelector';
 export { ResourceSelector } from './ResourceSelector';
 export { ConnectionPanel } from './ConnectionPanel';
-export { DashboardView } from './DashboardView';
 export { SchedulePanel } from './SchedulePanel';
 export { ContextMenu, useContextMenu, getIcon } from './ContextMenu';
 export type { MenuItem, ContextMenuState } from './ContextMenu';
-export { InstallConfirmModal } from './InstallConfirmModal';
 export { VCRedistModal } from './VCRedistModal';
 export { BadPathModal } from './BadPathModal';
 export type { BadPathType } from './BadPathModal';
-export { OnboardingOverlay } from './OnboardingOverlay';
-export {
-  VersionInfo,
-  ReleaseNotes,
-  DownloadProgressBar,
-  formatSize,
-  formatSpeed,
-} from './UpdateInfoCard';
 export { FrameRateSelector, getFrameInterval } from './FrameRateSelector';

@@ -8,7 +8,6 @@
 import type { AccentColor, CustomAccent } from '@/themes/types';
 import type { Theme, Language } from '@/stores/types';
 import type { WindowSize, WindowPosition, ScreenshotFrameRate } from '@/types/config';
-import { DEFAULT_BUILTIN_SKIN_ID, normalizeBuiltinSkinId, type BuiltinSkinId } from '@/skins/types';
 import { loggers } from '@/utils/logger';
 
 const log = loggers.config;
@@ -20,23 +19,14 @@ const APPEARANCE_KEY = 'mxu-webui-appearance';
 export interface WebUIAppearance {
   theme: Theme;
   accentColor: AccentColor;
-  skinId: BuiltinSkinId;
-  skinReducedMotion: boolean;
-  skinBbDubaiAnimated: boolean;
   language: Language;
-  backgroundImage?: string;
-  backgroundOpacity: number;
   customAccents: CustomAccent[];
 }
 
 const defaultAppearance: WebUIAppearance = {
   theme: 'system',
   accentColor: 'emerald',
-  skinId: DEFAULT_BUILTIN_SKIN_ID,
-  skinReducedMotion: false,
-  skinBbDubaiAnimated: true,
   language: 'system',
-  backgroundOpacity: 50,
   customAccents: [],
 };
 
@@ -50,9 +40,6 @@ export function loadWebUIAppearance(): WebUIAppearance | null {
     return {
       ...defaultAppearance,
       ...appearance,
-      skinId: normalizeBuiltinSkinId(appearance.skinId),
-      skinReducedMotion: appearance.skinReducedMotion === true,
-      skinBbDubaiAnimated: appearance.skinBbDubaiAnimated !== false,
     };
   } catch {
     log.warn('WebUI 外观设置加载失败，将使用默认值');
@@ -64,12 +51,7 @@ export function saveWebUIAppearance(appearance: WebUIAppearance): void {
   try {
     localStorage.setItem(
       APPEARANCE_KEY,
-      JSON.stringify({
-        ...appearance,
-        skinId: normalizeBuiltinSkinId(appearance.skinId),
-        skinReducedMotion: appearance.skinReducedMotion === true,
-        skinBbDubaiAnimated: appearance.skinBbDubaiAnimated !== false,
-      }),
+      JSON.stringify(appearance),
     );
   } catch {
     log.warn('WebUI 外观设置保存失败');
@@ -146,35 +128,21 @@ export function patchWebUILayout(patch: Partial<WebUILayout>): void {
  * 缓存后端 config 中的外观 & 布局设置。
  * generateConfig 序列化时使用此缓存，避免 WebUI 本地偏好回写覆盖桌面端设置。
  */
-let _backendAppearance: Partial<WebUIAppearance> = {
-  skinId: DEFAULT_BUILTIN_SKIN_ID,
-  skinReducedMotion: false,
-  skinBbDubaiAnimated: true,
-};
+let _backendAppearance: Partial<WebUIAppearance> = {};
 let _backendLayout: Partial<WebUILayout> = {};
 
 export function cacheBackendAppearance(
   settings: {
     theme?: Theme;
     accentColor?: AccentColor;
-    skinId?: unknown;
-    skinReducedMotion?: unknown;
-    skinBbDubaiAnimated?: unknown;
     language?: Language;
-    backgroundImage?: string;
-    backgroundOpacity?: number;
   },
   customAccents?: CustomAccent[],
 ): void {
   _backendAppearance = {
     theme: settings.theme as Theme,
     accentColor: settings.accentColor as AccentColor,
-    skinId: normalizeBuiltinSkinId(settings.skinId),
-    skinReducedMotion: settings.skinReducedMotion === true,
-    skinBbDubaiAnimated: settings.skinBbDubaiAnimated !== false,
     language: settings.language as Language,
-    backgroundImage: settings.backgroundImage,
-    backgroundOpacity: settings.backgroundOpacity,
     customAccents: customAccents || [],
   };
 }

@@ -3,9 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{redirect::Policy, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::Arc;
 use std::time::Duration;
-use tauri::Manager;
 
 // Match the 10 s budget for a JSON list in download::get_github_release_by_version.
 const MODEL_LIST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -154,12 +152,6 @@ fn model_ids(page: ModelPage) -> ModelListResult {
     models.sort();
     models.dedup();
     ModelListResult::Ok { models }
-}
-
-#[tauri::command]
-pub async fn list_openai_models(app: tauri::AppHandle, field: ModelField) -> ModelListResult {
-    let state = app.state::<Arc<AppConfigState>>();
-    list_from_settings(&state, field).await
 }
 
 pub async fn list_from_settings(state: &AppConfigState, field: ModelField) -> ModelListResult {
