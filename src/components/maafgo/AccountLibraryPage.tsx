@@ -1,13 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ClipboardPaste, Package, FileUp, FolderOpen, Play, Settings2 } from 'lucide-react';
+import {
+  ClipboardPaste,
+  ExternalLink,
+  Package,
+  FileUp,
+  FolderOpen,
+  Play,
+  Settings2,
+} from 'lucide-react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { open } from '@tauri-apps/plugin-dialog';
 
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { accountTools, useAccountLibrary, type AccountTools } from '@/services/accountLibrary';
 import {
+  ensureBackgroundGameDataRefresh,
+  subscribeBattleCatalog,
+  getBattleCatalogRevision,
   loadBattleCatalog,
   resolveGameDataRegion,
   resolveMaafgoAssetUrl,
@@ -42,6 +54,7 @@ function Library({ region }: { region: GameDataRegion }) {
   const [settings, setSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const revision = useSyncExternalStore(subscribeBattleCatalog, getBattleCatalogRevision);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [view, setView] = useState<'servants' | 'items'>('servants');
   const [bond, setBond] = useState('');
@@ -56,8 +69,21 @@ function Library({ region }: { region: GameDataRegion }) {
         if (!paths.script) setSettings(true);
       })
       .catch(() => setMessage(t('account.toolError')));
-    void loadBattleCatalog(region).then(setCatalog);
+    ensureBackgroundGameDataRefresh(region);
   }, [desktop, region, t]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    let active = true;
+    void loadBattleCatalog(region)
+      .then((next) => {
+        if (active) setCatalog(next);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [desktop, region, revision]);
 
   const perform = useCallback(
     async (
@@ -197,6 +223,18 @@ function Library({ region }: { region: GameDataRegion }) {
                     <li key={k}>{t('account.' + k)}</li>
                   ))}
                 </ol>
+                <button
+                  className="mg-btn mg-btn--sm"
+                  disabled={!desktop}
+                  onClick={() =>
+                    void openUrl('https://github.com/L-Molish/PaperMoon-FGOHelper/releases').catch(
+                      () => setMessage(t('account.openError')),
+                    )
+                  }
+                >
+                  <ExternalLink size={14} />
+                  {t('account.paperMoon')}
+                </button>
                 <p>{t('account.privacy')}</p>
                 {(['script', 'directory'] as const).map((key) => (
                   <div key={key} className="flex items-center gap-2">
@@ -231,6 +269,7 @@ function Library({ region }: { region: GameDataRegion }) {
           </section>
           {snapshot && (
             <Overview
+              revision={revision}
               data={snapshot}
               catalog={catalog}
               bond={bond}
@@ -258,7 +297,7 @@ function Library({ region }: { region: GameDataRegion }) {
               {view === 'servants' ? (
                 <Servants bond={bond} data={snapshot} catalog={catalog} />
               ) : (
-                <Items data={snapshot} catalog={catalog} />
+                <Items revision={revision} data={snapshot} catalog={catalog} />
               )}
             </section>
           ) : (
@@ -296,11 +335,12 @@ const colors = {
   otherBond: 'text-text-secondary',
 };
 function Overview({
+  revision,
   data,
   catalog,
   bond,
   choose,
-}: ViewProps & { bond: string; choose: (key: string) => void }) {
+}: ViewProps & { revision: number; bond: string; choose: (key: string) => void }) {
   const { t } = useTranslation();
   const counts = new Map(data.items.map((i) => [i.id, i.count]));
   const tea = data.items.filter(
@@ -319,7 +359,7 @@ function Overview({
               key={id}
               className="flex items-center gap-1.5 rounded-md bg-bg-secondary px-1.5 py-2"
             >
-              <ItemIcon id={id} label={label} region={data.region} />
+              <ItemIcon revision={revision} id={id} label={label} region={data.region} />
               <div className="min-w-0">
                 <div className="truncate text-xs text-text-secondary" title={label}>
                   {label}
@@ -477,7 +517,17 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   );
 }
 
-function ItemIcon({ id, label, region }: { id: number; label: string; region: GameDataRegion }) {
+function ItemIcon({
+  id,
+  label,
+  region,
+  revision,
+}: {
+  revision: number;
+  id: number;
+  label: string;
+  region: GameDataRegion;
+}) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
@@ -491,7 +541,7 @@ function ItemIcon({ id, label, region }: { id: number; label: string; region: Ga
     return () => {
       alive = false;
     };
-  }, [id, region]);
+  }, [id, region, revision]);
   return src ? (
     <img src={src} alt="" width={36} height={36} loading="lazy" onError={() => setSrc(null)} />
   ) : (
@@ -501,7 +551,7 @@ function ItemIcon({ id, label, region }: { id: number; label: string; region: Ga
   );
 }
 
-function Items({ data, catalog }: ViewProps) {
+function Items({ data, catalog, revision }: ViewProps & { revision: number }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -594,7 +644,12 @@ function Items({ data, catalog }: ViewProps) {
                     className="rounded-md border border-border bg-bg-secondary px-2 py-1.5"
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <ItemIcon id={r.id} label={r.label} region={data.region} />
+                      <ItemIcon
+                        revision={revision}
+                        id={r.id}
+                        label={r.label}
+                        region={data.region}
+                      />
                       <strong className="text-sm tabular-nums">{r.count.toLocaleString()}</strong>
                     </div>
                     <div title={r.label} className="truncate text-xs mt-1 text-text-secondary">

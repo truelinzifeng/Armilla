@@ -188,9 +188,8 @@ fn capture(path: &Path) -> bool {
 const CAPTURE_LIMIT: u64 = 64 * 1024 * 1024;
 
 fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
-    let dir = defaults(app, read_tools(app)?)?
-        .directory
-        .ok_or("directory")?;
+    let tools = defaults(app, read_tools(app)?)?;
+    let dir = tools.directory.ok_or("directory")?;
     if !local(&dir) || synced(&dir) {
         return Err("directory");
     }
@@ -201,8 +200,17 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
             .flatten()
             .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_dir()))
             .map(|entry| entry.path());
-        for base in std::iter::once(dir).chain(children) {
-            if synced(&base) {
+        let bundled = super::utils::get_exe_directory()
+            .map_err(|_| "runtime")?
+            .join("tools/capture/start.cmd");
+        let external = tools
+            .script
+            .as_deref()
+            .filter(|p| *p != bundled.as_path() && script_ok(p) && !synced(p))
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        for base in std::iter::once(dir).chain(children).chain(external) {
+            if !local(&base) || synced(&base) {
                 continue;
             }
             let results = base.join("results");
@@ -210,7 +218,7 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
                 continue;
             }
             let cn = results.join("CN");
-            if !synced(&cn) && cn.is_dir() {
+            if !synced(&cn) && cn.is_dir() && !folders.contains(&cn) {
                 folders.push(cn);
             }
         }

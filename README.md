@@ -7,7 +7,7 @@
 <p align="center">面向 FGO 日常周回、终章柱子战与账号管理的 Windows 个人工作台</p>
 
 <p align="center">
-  v1.5.4 · Windows x64 便携版 ·
+  v1.5.5 · Windows x64 便携版 ·
   <a href="./NOTICE.md">上游归属</a>
 </p>
 
