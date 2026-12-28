@@ -305,6 +305,7 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
 }
 
 fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
+    let _guard = ACCOUNT_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let root = app
         .path()
         .local_data_dir()
@@ -323,7 +324,6 @@ fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
     if !root.exists() {
         return Ok(Value::Null);
     }
-    let _lock = inventory_lock(&root)?;
     let current = root.join("current");
     if account_synced(&current) {
         return Err("storage:synced");
@@ -800,38 +800,38 @@ fn inventory(data: &Value) -> Value {
         "catalog_complete":data["complete"],"count":rows.len(),"servants":rows})
 }
 
-// Match inventory_lock.py: canonical, case-normalized Windows path and a lock
-// overlapping byte zero. No account data is written to the lock file.
-fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
-    use sha2::{Digest, Sha256};
-    let canonical = root.canonicalize().map_err(|_| "storage:lock")?;
-    let path = canonical.to_str().ok_or("storage:lock")?;
-    #[cfg(windows)]
-    let normalized = path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase();
-    #[cfg(windows)]
-    let path = normalized.as_str();
-    let key = format!("{:x}", Sha256::digest(path.as_bytes()));
-    let lock_path = std::env::temp_dir().join(format!("maafgo-inventory-{key}.lock"));
-    if lock_path.is_symlink() {
-        return Err("storage:lock");
+static ACCOUNT_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(windows)]
+fn clear_readonly(path: &Path) -> std::io::Result<()> {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
+            let mut perms = meta.permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(path, perms)
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
-    let lock = fs::OpenOptions::new()
-        .read(true)
+}
+
+// Last resort for Windows sharing violations. Only the inactive slot or
+// the one-byte pointer may be written here, under ACCOUNT_MUTEX.
+#[cfg(any(windows, test))]
+fn write_direct(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if account_synced(path) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    #[cfg(windows)]
+    clear_readonly(path)?;
+    let mut file = fs::OpenOptions::new()
         .write(true)
         .create(true)
-        .truncate(false)
-        .open(lock_path)
-        .map_err(|_| "storage:lock")?;
-    let start = std::time::Instant::now();
-    loop {
-        match lock.try_lock() {
-            Ok(()) => return Ok(lock),
-            Err(std::fs::TryLockError::WouldBlock) if start.elapsed().as_secs() < 5 => {
-                std::thread::sleep(std::time::Duration::from_millis(25))
-            }
-            _ => return Err("storage:lock"),
-        }
-    }
+        .truncate(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -844,15 +844,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     for attempt in 0..=5 {
         let result = (|| -> std::io::Result<()> {
             #[cfg(windows)]
-            match path.symlink_metadata() {
-                Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
-                    let mut perms = meta.permissions();
-                    perms.set_readonly(false);
-                    fs::set_permissions(path, perms)?;
-                }
-                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-                _ => {}
-            }
+            clear_readonly(path)?;
             // Same directory, replace without deleting the previous file first.
             tmp.take().unwrap().persist(path).map_err(|failure| {
                 tmp = Some(failure.path);
@@ -861,28 +853,33 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         })();
         match result {
             Ok(()) => return Ok(()),
-            Err(e)
-                if attempt < 5
-                    && (matches!(
-                        e.kind(),
-                        ErrorKind::PermissionDenied
-                            | ErrorKind::WouldBlock
-                            | ErrorKind::AlreadyExists
-                    ) || matches!(e.raw_os_error(), Some(5 | 32 | 33))) =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(30 + attempt * 5));
+            Err(e) => {
+                let blocked = matches!(
+                    e.kind(),
+                    ErrorKind::PermissionDenied | ErrorKind::WouldBlock | ErrorKind::AlreadyExists
+                ) || matches!(e.raw_os_error(), Some(5 | 32 | 33));
+                if blocked && attempt < 5 {
+                    std::thread::sleep(std::time::Duration::from_millis(30 + attempt * 5));
+                    continue;
+                }
+                #[cfg(windows)]
+                if blocked {
+                    return write_direct(path, bytes).map_err(|err| {
+                        format!("storage:persist:{}", err.raw_os_error().unwrap_or(0))
+                    });
+                }
+                return Err(format!("storage:persist:{}", e.raw_os_error().unwrap_or(0)));
             }
-            Err(e) => return Err(format!("storage:persist:{}", e.raw_os_error().unwrap_or(0))),
         }
     }
     unreachable!()
 }
 fn publish(root: &Path, data: &Value) -> Result<(), String> {
+    let _guard = ACCOUNT_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     if !local(root) || account_synced(root) {
         return Err("storage:synced".into());
     }
     fs::create_dir_all(root).map_err(|_| "storage:mkdir")?;
-    let _lock = inventory_lock(root)?;
     let current = root.join("current");
     if account_synced(&current) {
         return Err("storage:synced".into());
@@ -1006,10 +1003,50 @@ mod tests {
             Err("invalid")
         );
     }
+    fn test_root(tmp: &tempfile::TempDir) -> PathBuf {
+        // Resolve /var on macOS. Windows canonicalization would add a verbatim prefix.
+        #[cfg(unix)]
+        let base = tmp.path().canonicalize().unwrap();
+        #[cfg(not(unix))]
+        let base = tmp.path();
+        base.join("CN")
+    }
+
+    #[test]
+    fn direct_write_truncates_and_respects_sync_boundary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = test_root(&tmp);
+        fs::create_dir(&root).unwrap();
+        let path = root.join("current");
+        write_direct(&path, b"broken").unwrap();
+        write_direct(&path, b"b").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"b");
+        fs::create_dir(root.join(".stfolder")).unwrap();
+        assert!(write_direct(&path, b"a").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"b");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn write_while_replacement_is_blocked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("current");
+        fs::write(&path, b"a").unwrap();
+        // Permit read and write, but deny FILE_SHARE_DELETE during replacement.
+        let _reader = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&path)
+            .unwrap();
+        write_atomic(&path, b"b").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"b");
+    }
+
     #[test]
     fn slot_commit_and_failure() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap().join("CN");
+        let root = test_root(&tmp);
         let (catalog, doc) = fixture();
         let data = project(doc.to_string().as_bytes(), &catalog).unwrap();
         publish(&root, &data).unwrap();
@@ -1030,7 +1067,7 @@ mod tests {
     #[test]
     fn repair_and_rotate_slots() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap().join("CN");
+        let root = test_root(&tmp);
         fs::create_dir(&root).unwrap();
         let current = root.join("current");
         let (catalog, doc) = fixture();
