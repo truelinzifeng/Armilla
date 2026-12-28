@@ -87,6 +87,15 @@ def project(raw, region):
         raise ValueError("empty")
     tables = upstream._load_capture_json(raw)["cache"]["replaced"]
     aliases = {alias: row["id"] for row in catalog["servants"] for alias in row["aliases"]}
+    grand_cards, grand_servants = set(), set()
+    grand_rows = tables.get("userSvtGrand") or []
+    for entry in grand_rows if isinstance(grand_rows, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        if card_id := _number(entry.get("userSvtId")):
+            grand_cards.add(card_id)
+        elif sid := _number(entry.get("svtId")):
+            grand_servants.add(aliases.get(sid, sid))
     best = {}
     for card in tables["userSvt"]:
         if (_number(card.get("status")) or 0) & upstream._WITHDRAWN_FROM_EVENT:
@@ -95,11 +104,14 @@ def project(raw, region):
         key = aliases.get(sid, sid)
         # Preserve a real copy's skills and NP together, even for duplicate servants.
         level = _number(card.get("lv", card.get("level")), 120)
-        np = _number(card.get("treasureDeviceLv", card.get("treasureDevLv", card.get("tdLv"))), 5)
-        score = (level or 0, np or 0)
+        np = next((n for field in ("treasureDeviceLv1", "treasureDeviceLv", "treasureDevLv", "tdLv")
+                   if (n := _number(card.get(field), 5))), None)
+        grail_count = _number(card.get("exceedCount"), 20) or 0
+        is_grand = _number(card.get("id")) in grand_cards or key in grand_servants
+        score = (int(is_grand), level or 0, grail_count, np or 0)
         if key not in best or score > best[key][0]:
             skills = [_number(card.get(f"skillLv{i}"), 10) for i in range(1, 4)]
-            best[key] = (score, dict(level=level, np=np, skills=skills))
+            best[key] = (score, dict(level=level, np=np, skills=skills, grail_count=grail_count, is_grand=is_grand))
 
     known = {aliases.get(sid, sid) for entry in tables["userSvtCollection"]
              if (sid := _number(entry["svtId"])) and _number(entry.get("friendshipRank"), 15) is not None}

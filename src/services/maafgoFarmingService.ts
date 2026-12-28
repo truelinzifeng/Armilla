@@ -357,6 +357,23 @@ export function getSupportModeLabel(value: SupportModeName): string {
 
 export type GameDataRegion = 'CN' | 'JP';
 
+export interface FaceOption {
+  kind: 'ascension' | 'costume';
+  id: string;
+  name: string | null;
+  url: string;
+}
+
+export function servantFaceOptions(svtId: number, region: GameDataRegion) {
+  return invoke<FaceOption[] | null>('get_servant_face_options', { svtId, region });
+}
+
+export function accountFace(svtId: number, region: GameDataRegion, url?: string) {
+  return url
+    ? invoke<string | null>('get_maafgo_face_url_data', { url, region })
+    : invoke<string | null>('get_servant_final_face_data_url', { svtId, region });
+}
+
 export function resolveGameDataRegion(resourceName?: string | null): GameDataRegion {
   if (!resourceName) return 'CN';
   const norm = resourceName.trim();

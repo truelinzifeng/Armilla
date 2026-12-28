@@ -17,6 +17,9 @@ import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { accountTools, useAccountLibrary, type AccountTools } from '@/services/accountLibrary';
 import {
+  accountFace,
+  servantFaceOptions,
+  type FaceOption,
   ensureBackgroundGameDataRefresh,
   subscribeBattleCatalog,
   getBattleCatalogRevision,
@@ -398,10 +401,142 @@ function Overview({
     </section>
   );
 }
+function Portrait({
+  id,
+  region,
+  name,
+  url,
+}: {
+  id: number;
+  region: GameDataRegion;
+  name: string;
+  url?: string;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      void accountFace(id, region, url)
+        .then((value) => {
+          if (live) setSrc(value);
+        })
+        .catch(() => {
+          if (live) setSrc(null);
+        });
+    });
+    observer.observe(ref.current!);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [id, region, url]);
+  return (
+    <span ref={ref} className="block size-[60px] overflow-hidden rounded">
+      {src ? (
+        <img className="size-full object-cover" alt={name} src={src} onError={() => setSrc(null)} />
+      ) : (
+        <ServantFace id={id} name={name} region={region} size={60} localOnly />
+      )}
+    </span>
+  );
+}
+
+function AccountPortrait({
+  id,
+  region,
+  name,
+}: {
+  id: number;
+  region: GameDataRegion;
+  name: string;
+}) {
+  const { t } = useTranslation();
+  const key = 'asterloop.face.' + region + '.' + id;
+  const [url, setUrl] = useState(() => localStorage.getItem(key) ?? '');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [options, setOptions] = useState<FaceOption[] | null>(null);
+  function show() {
+    dialog.current?.showModal();
+    setOptions(null);
+    void servantFaceOptions(id, region)
+      .then((rows) => setOptions(rows ?? []))
+      .catch(() => setOptions([]));
+  }
+  function select(next: string) {
+    if (next) localStorage.setItem(key, next);
+    else localStorage.removeItem(key);
+    setUrl(next);
+    dialog.current?.close();
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="shrink-0 cursor-pointer rounded hover:ring-2 ring-accent"
+        onClick={show}
+        title={t('account.portrait')}
+        aria-label={name + ' · ' + t('account.portrait')}
+      >
+        <Portrait key={url} id={id} name={name} region={region} url={url} />
+      </button>
+      <dialog
+        ref={dialog}
+        aria-label={t('account.portrait')}
+        className="m-auto rounded-lg bg-bg-primary text-text-primary border border-border p-4 w-[370px] max-h-[70vh] shadow-xl backdrop:bg-black/30"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) dialog.current?.close();
+        }}
+      >
+        <div className="flex justify-between items-center gap-2">
+          <strong className="truncate">{name}</strong>
+          <button
+            className="mg-btn mg-btn--ghost mg-btn--sm"
+            onClick={() => dialog.current?.close()}
+          >
+            {t('account.closeFace')}
+          </button>
+        </div>
+        {options?.length ? (
+          <div className="grid grid-cols-4 gap-2 my-3">
+            {options.map((o) => {
+              const label =
+                o.kind === 'costume'
+                  ? o.name || t('account.costume') + ' ' + o.id
+                  : t('account.stage' + o.id, { defaultValue: o.id });
+              return (
+                <button
+                  key={o.kind + o.id}
+                  title={label}
+                  className="grid justify-items-center p-1 rounded hover:bg-bg-hover aria-pressed:ring-2 ring-accent cursor-pointer"
+                  aria-pressed={url === o.url}
+                  onClick={() => select(o.url)}
+                >
+                  <Portrait id={id} region={region} name={name} url={o.url} />
+                  <span className="text-xs truncate w-full mt-1">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="my-3 text-sm">{t(options ? 'account.faceMissing' : 'account.busy')}</p>
+        )}
+        <button className="mg-btn w-full" onClick={() => select('')}>
+          {t('account.resetFace')}
+        </button>
+      </dialog>
+    </>
+  );
+}
+
 function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [cls, setCls] = useState('');
+  const [grand, setGrand] = useState(false);
+  const [grail, setGrail] = useState('allGrails');
   const [stars, setStars] = useState('');
   const [sort, setSort] = useState('bondDesc');
 
@@ -413,6 +548,12 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
     return data.servants
       .filter((s) => {
         if (
+          (grand && !s.is_grand) ||
+          (grail === 'fed' && !s.grail_count) ||
+          (grail === 'unfed' && !!s.grail_count) ||
+          (grail === 'hundred' && s.level !== 100) ||
+          (grail === 'beyond' && ((s.level ?? 0) < 102 || (s.level ?? 0) > 118)) ||
+          (grail === 'capped' && s.level !== 120) ||
           (bond && groupOf(s.bond_level) !== bond) ||
           (cls && normalizeServantClassKey(s.class) !== cls) ||
           (stars && String(s.rarity) !== stars)
@@ -434,7 +575,7 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
         if (sort === 'stars') return (b.rarity ?? -1) - (a.rarity ?? -1) || byNo;
         return compareBond(a, b, sort === 'bondAsc') || byNo;
       });
-  }, [data, catalog, search, cls, stars, sort, bond]);
+  }, [data, catalog, search, cls, stars, sort, bond, grand, grail]);
 
   return (
     <>
@@ -474,6 +615,25 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
         </select>
         <select
           className="mg-select"
+          value={grail}
+          aria-label={t('account.allGrails')}
+          onChange={(e) => setGrail(e.target.value)}
+        >
+          {['allGrails', 'fed', 'hundred', 'beyond', 'capped', 'unfed'].map((k) => (
+            <option key={k} value={k}>
+              {t('account.' + k)}
+            </option>
+          ))}
+        </select>
+        <button
+          className={'mg-btn ' + (grand ? 'mg-btn--primary' : '')}
+          aria-pressed={grand}
+          onClick={() => setGrand(!grand)}
+        >
+          {t('account.grand')}
+        </button>
+        <select
+          className="mg-select"
           aria-label={t('account.sort')}
           value={sort}
           onChange={(e) => setSort(e.target.value)}
@@ -489,13 +649,28 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
         {rows.map((s) => (
           <article
             key={s.id}
-            className="flex items-center gap-2.5 p-2 rounded-md border border-border bg-bg-secondary"
+            className="al-owned flex items-center gap-2.5 p-2 rounded-md"
+            data-tier={
+              s.is_grand
+                ? 'grand'
+                : s.grail_count
+                  ? (s.level ?? 0) >= 120
+                    ? 'full'
+                    : 'fed'
+                  : (s.rarity ?? 0)
+            }
           >
-            <ServantFace id={s.id} name={s.name} region={data.region} size={60} localOnly />
+            <AccountPortrait id={s.id} name={s.name} region={data.region} />
             <div className="min-w-0 text-[12px] text-text-secondary tabular-nums leading-[18px]">
               <h3 className="truncate font-semibold text-[13px] text-text-primary" title={s.name}>
                 {catalog?.servants[s.id]?.name || s.name}
               </h3>
+              <div className="flex gap-1 flex-wrap">
+                {s.is_grand && <b className="al-crown">{t('account.grand')}</b>}
+                {!!s.grail_count && (
+                  <b className="al-cup">{t('account.grails', { count: s.grail_count })}</b>
+                )}
+              </div>
               <div>
                 Lv.{s.level ?? '—'} · NP
                 {s.np ?? '—'}

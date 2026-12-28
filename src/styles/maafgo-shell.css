@@ -1795,3 +1795,39 @@ html.dark .mg-warn-box {
 @keyframes mg-victory {
   28% { color: var(--color-accent); transform: translateY(-2px); }
 }
+
+/* Account library only */
+.al-owned {
+  --rim: #757981;
+  border: 1px solid var(--rim);
+  background: var(--color-bg-secondary);
+}
+.al-owned[data-tier="1"], .al-owned[data-tier="2"] { --rim: #ba805e; }
+.al-owned[data-tier="3"] { --rim: #a0afbe; }
+.al-owned[data-tier="4"] { --rim: #d39448; }
+.al-owned[data-tier="5"] { --rim: #d5b555; }
+.al-owned:is([data-tier="fed"],[data-tier="full"],[data-tier="grand"]) {
+  --edge: linear-gradient(125deg,#b57712,#ffe28c,#ca840b);
+  border: 2px solid transparent;
+  padding: 7px;
+  background: linear-gradient(var(--color-bg-secondary),var(--color-bg-secondary)) padding-box,
+    var(--edge) border-box;
+}
+.al-owned[data-tier="full"] {
+  --edge: linear-gradient(120deg,#bc7813,#fff8d0,#fbc34c,#fff,#b37819);
+  box-shadow: inset 0 0 0 1px #fff5cc,inset 0 0 0 2px #d79c3d, inset 0 0 14px #efbc422b;
+}
+.al-owned[data-tier="grand"] {
+  --edge: linear-gradient(110deg,#215abd,#49cfee,#c5b8ff,#427bed,#62edfa,#8584ea);
+  background-size: 100% 100%, 250% 100%;
+  box-shadow: inset 0 0 14px #449bfa1c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .al-owned[data-tier="grand"] {animation: al-prism 6s ease-in-out infinite alternate;}
+}
+@keyframes al-prism {to {background-position: 0 0,100% 50%;}}
+.al-owned :is(.al-crown,.al-cup) {font-size:11px; padding:0 5px;border-radius:4px;}
+.al-owned .al-crown {background:#dbeaff;color:#154899;}
+.al-owned .al-cup {background:#faebc5;color:#80500a;}
+.dark .al-owned .al-crown {background:#233e69;color:#abe6ff;}
+.dark .al-owned .al-cup {background:#523b1a;color:#ffe29b;}

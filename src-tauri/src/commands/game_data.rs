@@ -1223,6 +1223,155 @@ pub async fn refresh_game_data(
         .map_err(|e| format!("刷新游戏资料任务异常: {e}"))?
 }
 
+fn face_fetch(url: &str, max: usize) -> Result<Vec<u8>, u16> {
+    use std::io::Read;
+    if is_offline_forced() {
+        return Err(0);
+    }
+    let response = reqwest::blocking::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(12))
+        .build()
+        .and_then(|c| c.get(url).send())
+        .map_err(|_| 0u16)?;
+    if !response.status().is_success() {
+        return Err(response.status().as_u16());
+    }
+    let mut bytes = Vec::new();
+    response
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| 0u16)?;
+    if bytes.len() > max {
+        return Err(0);
+    }
+    Ok(bytes)
+}
+
+fn face_data(bytes: &[u8]) -> Option<String> {
+    use base64::Engine;
+    let mime = detect_image_mime(bytes)?;
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+fn cached_face(path: &Path, url: &str) -> Result<String, u16> {
+    if !is_allowed_atlas_image_url(url) {
+        return Err(0);
+    }
+    if let Some(data) = std::fs::read(path).ok().and_then(|b| face_data(&b)) {
+        return Ok(data);
+    }
+    let bytes = face_fetch(url, MAX_IMAGE_BYTES)?;
+    let data = face_data(&bytes).ok_or(0u16)?;
+    let _ = atomic_write_bytes(path, &bytes);
+    Ok(data)
+}
+
+#[tauri::command]
+pub async fn get_servant_final_face_data_url(
+    svt_id: i64,
+    region: Option<String>,
+) -> Option<String> {
+    tokio::task::spawn_blocking(move || {
+        if svt_id <= 0 {
+            return None;
+        }
+        let reg = normalize_region(region.as_deref());
+        let dir = game_data_region_dir(reg).ok()?;
+        let path = cached_image_path(&dir, "servant_final", svt_id);
+        let marker = path.with_extension("missing");
+        if !path.exists() && marker.exists() {
+            return None;
+        }
+        for stage in [3, 2] {
+            let url = format!("{ATLAS_STATIC_PREFIX}{reg}/Faces/f_{svt_id}{stage}.png");
+            match cached_face(&path, &url) {
+                Ok(data) => return Some(data),
+                Err(404) => continue,
+                Err(_) => return None,
+            }
+        }
+        let _ = atomic_write_bytes(&marker, b"404");
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn get_maafgo_face_url_data(url: String, region: Option<String>) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    tokio::task::spawn_blocking(move || {
+        if !is_allowed_atlas_image_url(&url) {
+            return None;
+        }
+        let dir = game_data_region_dir(normalize_region(region.as_deref())).ok()?;
+        let name = format!("{:x}.img", Sha256::digest(url.as_bytes()));
+        cached_face(&dir.join("images/custom_face").join(name), &url).ok()
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+pub async fn get_servant_face_options(
+    svt_id: i64,
+    region: Option<String>,
+) -> Option<Vec<serde_json::Value>> {
+    tokio::task::spawn_blocking(move || {
+        if svt_id <= 0 {
+            return None;
+        }
+        let reg = normalize_region(region.as_deref());
+        let path = game_data_region_dir(reg)
+            .ok()?
+            .join("servant_faces")
+            .join(format!("{svt_id}.json"));
+        let cached = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        let fresh = cached.is_none();
+        let info = match cached {
+            Some(v) => v,
+            None => {
+                let url = format!("{ATLAS_API_BASE}/nice/{reg}/servant/{svt_id}?lore=false");
+                serde_json::from_slice(&face_fetch(&url, 8 * 1024 * 1024).ok()?).ok()?
+            }
+        };
+        let faces = info.pointer("/extraAssets/faces")?;
+        let mut options = Vec::new();
+        for kind in ["ascension", "costume"] {
+            let Some(rows) = faces[kind].as_object() else {
+                continue;
+            };
+            let mut entries: Vec<_> = rows.iter().collect();
+            entries.sort_by_key(|(id, _)| id.parse::<u64>().unwrap_or(u64::MAX));
+            for (id, value) in entries {
+                let Some(url) = value.as_str().filter(|u| is_allowed_atlas_image_url(u)) else {
+                    continue;
+                };
+                let costume = &info["profile"]["costume"][id.as_str()];
+                let name = ["shortName", "name"]
+                    .iter()
+                    .find_map(|key| costume[*key].as_str().filter(|n| !n.trim().is_empty()));
+                options.push(serde_json::json!({"kind":kind,"id":id,"url":url,"name":name}));
+            }
+        }
+        if fresh && !options.is_empty() {
+            let _ = atomic_write_bytes(&path, &serde_json::to_vec(&info).ok()?);
+        }
+        Some(options)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

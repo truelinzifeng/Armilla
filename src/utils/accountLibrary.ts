@@ -10,6 +10,8 @@ export interface OwnedServant {
   bond_limit: number | null;
   level: number | null;
   np: number | null;
+  grail_count?: number | null;
+  is_grand?: boolean;
   skills: (number | null)[];
 }
 

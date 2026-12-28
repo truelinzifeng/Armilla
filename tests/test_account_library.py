@@ -50,6 +50,22 @@ class AccountTests(unittest.TestCase):
                     self.assertNotIn("DO_NOT_SAVE", file.read_text())
                     self.assertNotIn("123456789012", file.read_text())
 
+    def test_grand_grails_and_np(self):
+        doc = json.loads(self.raw)
+        tables = doc["cache"]["replaced"]
+        first, second, _ = tables["userSvt"]
+        first.update(treasureDeviceLv1="4", exceedCount=20)
+        second.update(treasureDeviceLv1=0, exceedCount=21)
+        def read():
+            return library.project(json.dumps(doc).encode(), "CN")["servants"][0]
+        row = read()
+        self.assertEqual((row["np"], row["grail_count"], row["is_grand"]), (4, 20, False))
+        tables["userSvtGrand"] = [None, {"userSvtId": "32"}]
+        row = read()
+        self.assertEqual((row["level"], row["np"], row["grail_count"], row["is_grand"]), (1, 5, 0, True))
+        tables["userSvtGrand"] = [{"svtId": "800100"}]
+        self.assertTrue(read()["is_grand"])
+
     def test_bad_import_keeps_previous(self):
         original = library.project(self.raw, "CN")
         library.save(original)
