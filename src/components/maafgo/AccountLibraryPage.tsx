@@ -53,8 +53,11 @@ export function AccountLibraryPage() {
 
 function Library({ region }: { region: GameDataRegion }) {
   const { t } = useTranslation();
-  const { snapshot, perform, report, tools, loadTools, loading, phase, stage, error } =
+  const { snapshot, perform, report, tools, loadTools, loading, phase, stage, error, storageCode } =
     useAccountLibrary(region);
+  const errorText = error
+    ? t('account.' + error) + (storageCode ? '（' + storageCode + '）' : '')
+    : '';
   const [settings, setSettings] = useState(false);
   const settingsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -237,7 +240,7 @@ function Library({ region }: { region: GameDataRegion }) {
                 </div>
                 {error && (
                   <p role="alert" className="text-text-primary font-medium">
-                    {t('account.' + error)}
+                    {errorText}
                   </p>
                 )}
                 <strong>{t('account.guide')}</strong>
@@ -295,7 +298,7 @@ function Library({ region }: { region: GameDataRegion }) {
             ) : (
               (error || stage) && (
                 <p role="status" className="text-[13px] text-text-secondary">
-                  {t('account.' + (error || stage))}
+                  {errorText || t('account.' + stage)}
                 </p>
               )
             )}

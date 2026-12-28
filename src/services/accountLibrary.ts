@@ -28,6 +28,7 @@ type State = {
   phase: 'idle' | 'reading' | 'importing' | 'choosing' | 'tools';
   stage: string;
   error: string;
+  storageCode?: string;
   ready: boolean;
 };
 function createLibrary(region: GameDataRegion) {
@@ -45,7 +46,7 @@ function createLibrary(region: GameDataRegion) {
     listeners.forEach((fn) => fn());
   }
   function report(error: string) {
-    if (state.phase === 'idle') update({ error, stage: '' });
+    if (state.phase === 'idle') update({ error, stage: '', storageCode: undefined });
   }
   async function loadTools() {
     const tools = state.tools;
@@ -74,7 +75,7 @@ function createLibrary(region: GameDataRegion) {
             : source === 'latest'
               ? 'readingLatest'
               : 'importing';
-    update({ phase, stage, error: '' });
+    update({ phase, stage, error: '', storageCode: undefined });
     try {
       if (tool) {
         const tools = await accountTools(source);
@@ -112,6 +113,18 @@ function createLibrary(region: GameDataRegion) {
       update({ snapshot, ready: true, stage: reading ? '' : 'success' });
     } catch (e) {
       const code = String(e);
+      if (code.startsWith('storage')) {
+        const safe =
+          /^storage:(?:synced|base|mkdir|pointer|lock|write|sync|persist|read|tools)(?::[0-9]{1,10})?$/.test(
+            code,
+          );
+        update({
+          error: reading ? 'readError' : tool ? 'toolError' : 'storage',
+          storageCode: safe ? code : 'storage',
+          stage: '',
+        });
+        return;
+      }
       const error = reading
         ? 'readError'
         : code === 'directory'
@@ -122,13 +135,9 @@ function createLibrary(region: GameDataRegion) {
               ? 'wrongRegion'
               : code === 'empty'
                 ? 'emptyDirectory'
-                : [
-                      'clipboardDenied',
-                      'clipboardEmpty',
-                      'tooLarge',
-                      'chooseDirectory',
-                      'storage',
-                    ].includes(code)
+                : ['clipboardDenied', 'clipboardEmpty', 'tooLarge', 'chooseDirectory'].includes(
+                      code,
+                    )
                   ? code
                   : 'invalid';
       update({ error, stage: '' });

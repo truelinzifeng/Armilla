@@ -21,8 +21,10 @@ fn settings(app: &AppHandle) -> Result<PathBuf, &'static str> {
     Ok(app
         .path()
         .local_data_dir()
-        .map_err(|_| "storage")?
-        .join("Asterloop/accounts/tools.json"))
+        .map_err(|_| "storage:tools")?
+        .join("Asterloop")
+        .join("accounts")
+        .join("tools.json"))
 }
 
 fn read_tools(app: &AppHandle) -> Result<Tools, &'static str> {
@@ -30,14 +32,17 @@ fn read_tools(app: &AppHandle) -> Result<Tools, &'static str> {
     if !path.exists() {
         return Ok(Tools::default());
     }
-    serde_json::from_slice(&fs::read(path).map_err(|_| "storage")?).map_err(|_| "storage")
+    serde_json::from_slice(&fs::read(path).map_err(|_| "storage:tools")?)
+        .map_err(|_| "storage:tools")
 }
 
 fn defaults(app: &AppHandle, mut tools: Tools) -> Result<Tools, &'static str> {
     if tools.script.is_none() {
         let portable = super::utils::get_exe_directory()
             .map_err(|_| "runtime")?
-            .join("tools/capture/start.cmd");
+            .join("tools")
+            .join("capture")
+            .join("start.cmd");
         if script_ok(&portable) {
             tools.script = Some(portable);
         }
@@ -46,8 +51,9 @@ fn defaults(app: &AppHandle, mut tools: Tools) -> Result<Tools, &'static str> {
         let out = app
             .path()
             .local_data_dir()
-            .map_err(|_| "storage")?
-            .join("Asterloop/capture");
+            .map_err(|_| "storage:tools")?
+            .join("Asterloop")
+            .join("capture");
         if !local(&out) || synced(&out) {
             return Err("directory");
         }
@@ -75,7 +81,37 @@ fn script_ok(path: &Path) -> bool {
 }
 
 fn synced(path: &Path) -> bool {
+    check_sync(path, None)
+}
+
+// Only account storage may trust the OS-provided local data base. Continue
+// checking sync markers above it, including along the resolved Windows path.
+fn account_synced(path: &Path) -> bool {
+    #[cfg(windows)]
+    if let Some(base) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        if path.starts_with(base.join("Asterloop").join("accounts")) {
+            let Ok(resolved) = base.canonicalize() else {
+                return true;
+            };
+            if !matches!(resolved.components().next(), Some(std::path::Component::Prefix(p))
+                if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+            {
+                return true;
+            }
+            return check_sync(path, Some(&base)) || check_sync(&resolved, Some(&resolved));
+        }
+    }
+    synced(path)
+}
+
+fn check_sync(path: &Path, trusted_base: Option<&Path>) -> bool {
     path.ancestors().any(|p| {
+        if p.join(".stfolder").exists() || p.join(".stignore").exists() {
+            return true;
+        }
+        if trusted_base.is_some_and(|base| base.starts_with(p)) {
+            return false;
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
@@ -85,7 +121,7 @@ fn synced(path: &Path) -> bool {
                 return true;
             }
         }
-        p.is_symlink() || p.join(".stfolder").exists() || p.join(".stignore").exists()
+        p.is_symlink()
     })
 }
 
@@ -117,7 +153,9 @@ pub async fn account_tools(
             let mut command = Command::new(path);
             let bundled = super::utils::get_exe_directory()
                 .map_err(|_| "runtime")?
-                .join("tools/capture/start.cmd");
+                .join("tools")
+                .join("capture")
+                .join("start.cmd");
             let cwd = if path == &bundled {
                 out.as_path()
             } else {
@@ -178,8 +216,12 @@ pub async fn account_tools(
         _ => return Err("action"),
     }
     let file = settings(&app)?;
-    fs::create_dir_all(file.parent().ok_or("storage")?).map_err(|_| "storage")?;
-    fs::write(file, serde_json::to_vec(&tools).map_err(|_| "storage")?).map_err(|_| "storage")?;
+    fs::create_dir_all(file.parent().ok_or("storage:tools")?).map_err(|_| "storage:tools")?;
+    fs::write(
+        file,
+        serde_json::to_vec(&tools).map_err(|_| "storage:tools")?,
+    )
+    .map_err(|_| "storage:tools")?;
     defaults(&app, tools)
 }
 
@@ -215,7 +257,9 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
             .map(|entry| entry.path());
         let bundled = super::utils::get_exe_directory()
             .map_err(|_| "runtime")?
-            .join("tools/capture/start.cmd");
+            .join("tools")
+            .join("capture")
+            .join("start.cmd");
         let external = tools
             .script
             .as_deref()
@@ -264,35 +308,38 @@ fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
     let root = app
         .path()
         .local_data_dir()
-        .map_err(|_| "storage")?
-        .join("Asterloop/accounts")
+        .map_err(|_| "storage:read")?
+        .join("Asterloop")
+        .join("accounts")
         .join(region);
     let read = |path: PathBuf| match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("storage"),
+        Err(_) => Err("storage:read"),
     };
-    if synced(&root) {
-        return Err("storage");
+    if account_synced(&root) {
+        return Err("storage:synced");
     }
     if !root.exists() {
         return Ok(Value::Null);
     }
     let _lock = inventory_lock(&root)?;
     let current = root.join("current");
-    if synced(&current) {
-        return Err("storage");
+    if account_synced(&current) {
+        return Err("storage:synced");
     }
     let Some(pointer) = read(current)? else {
         return Ok(Value::Null);
     };
-    let slot = std::str::from_utf8(&pointer).map_err(|_| "storage")?.trim();
+    let slot = std::str::from_utf8(&pointer)
+        .map_err(|_| "storage:read")?
+        .trim();
     if !matches!(slot, "a" | "b") {
-        return Err("storage");
+        return Err("storage:pointer");
     }
     let path = root.join(slot).join("account_snapshot.json");
-    if synced(&path) {
-        return Err("storage");
+    if account_synced(&path) {
+        return Err("storage:synced");
     }
     let Some(bytes) = read(path)? else {
         return Ok(Value::Null);
@@ -315,13 +362,13 @@ pub async fn account_library(
     path: Option<PathBuf>,
     newest: bool,
     raw_text: Option<String>,
-) -> Result<Value, &'static str> {
+) -> Result<Value, String> {
     if window.label() != "main" || !matches!(region.as_str(), "CN" | "JP") {
-        return Err("region");
+        return Err("region".to_owned());
     }
     tokio::task::spawn_blocking(move || {
         if path.is_none() && !newest && raw_text.is_none() {
-            return snapshot(&app, &region);
+            return snapshot(&app, &region).map_err(String::from);
         }
         if let Some(text) = &raw_text {
             if newest
@@ -329,7 +376,7 @@ pub async fn account_library(
                 || text.len() > CAPTURE_LIMIT as usize
                 || text.trim().is_empty()
             {
-                return Err("invalid");
+                return Err("invalid".to_owned());
             }
         }
         let path = if newest {
@@ -338,15 +385,15 @@ pub async fn account_library(
             path
         };
         if path.as_ref().is_some_and(|p| !capture(p)) {
-            return Err("file");
+            return Err("file".to_owned());
         }
         if region != "CN" {
-            return Err("region");
+            return Err("region".to_owned());
         }
         let raw = match (path, raw_text) {
             (Some(path), None) => {
                 if synced(&path) {
-                    return Err("directory");
+                    return Err("directory".to_owned());
                 }
                 let file = fs::File::open(path).map_err(|_| "file")?;
                 let mut bytes = Vec::new();
@@ -356,14 +403,16 @@ pub async fn account_library(
                 bytes
             }
             (None, Some(text)) => text.into_bytes(),
-            _ => return Err("invalid"),
+            _ => return Err("invalid".to_owned()),
         };
         let data = project(&raw, catalog()?)?;
         let root = app
             .path()
             .local_data_dir()
-            .map_err(|_| "storage")?
-            .join("Asterloop/accounts/CN");
+            .map_err(|_| "storage:base")?
+            .join("Asterloop")
+            .join("accounts")
+            .join("CN");
         publish(&root, &data)?;
         Ok(data)
     })
@@ -549,8 +598,13 @@ impl Catalog {
             serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))
                 .map_err(|_| "runtime")
         }
-        let list: List = read(agent.join("custom/servant_list.json"))?;
-        let extra: Extras = read(agent.join("battle_editor/data/catalog.json"))?;
+        let list: List = read(agent.join("custom").join("servant_list.json"))?;
+        let extra: Extras = read(
+            agent
+                .join("battle_editor")
+                .join("data")
+                .join("catalog.json"),
+        )?;
         let mut catalog = Self::default();
         catalog
             .equips
@@ -750,8 +804,8 @@ fn inventory(data: &Value) -> Value {
 // overlapping byte zero. No account data is written to the lock file.
 fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
     use sha2::{Digest, Sha256};
-    let canonical = root.canonicalize().map_err(|_| "storage")?;
-    let path = canonical.to_str().ok_or("storage")?;
+    let canonical = root.canonicalize().map_err(|_| "storage:lock")?;
+    let path = canonical.to_str().ok_or("storage:lock")?;
     #[cfg(windows)]
     let normalized = path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase();
     #[cfg(windows)]
@@ -759,7 +813,7 @@ fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
     let key = format!("{:x}", Sha256::digest(path.as_bytes()));
     let lock_path = std::env::temp_dir().join(format!("maafgo-inventory-{key}.lock"));
     if lock_path.is_symlink() {
-        return Err("storage");
+        return Err("storage:lock");
     }
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -767,7 +821,7 @@ fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
         .create(true)
         .truncate(false)
         .open(lock_path)
-        .map_err(|_| "storage")?;
+        .map_err(|_| "storage:lock")?;
     let start = std::time::Instant::now();
     loop {
         match lock.try_lock() {
@@ -775,56 +829,95 @@ fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
             Err(std::fs::TryLockError::WouldBlock) if start.elapsed().as_secs() < 5 => {
                 std::thread::sleep(std::time::Duration::from_millis(25))
             }
-            _ => return Err("storage"),
+            _ => return Err("storage:lock"),
         }
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> ImportResult<()> {
-    use std::io::Write;
-    let mut file =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or("storage")?).map_err(|_| "storage")?;
-    file.write_all(bytes)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|_| "storage")?;
-    file.persist(path).map_err(|_| "storage")?;
-    Ok(())
-}
-fn publish(root: &Path, data: &Value) -> ImportResult<()> {
-    if !local(root) || synced(root) {
-        return Err("storage");
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::{ErrorKind, Write};
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("storage:write")?)
+        .map_err(|_| "storage:write")?;
+    file.write_all(bytes).map_err(|_| "storage:write")?;
+    file.as_file().sync_all().map_err(|_| "storage:sync")?;
+    let mut tmp = Some(file.into_temp_path());
+    for attempt in 0..=5 {
+        let result = (|| -> std::io::Result<()> {
+            #[cfg(windows)]
+            match path.symlink_metadata() {
+                Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
+                    let mut perms = meta.permissions();
+                    perms.set_readonly(false);
+                    fs::set_permissions(path, perms)?;
+                }
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            // Same directory, replace without deleting the previous file first.
+            tmp.take().unwrap().persist(path).map_err(|failure| {
+                tmp = Some(failure.path);
+                failure.error
+            })
+        })();
+        match result {
+            Ok(()) => return Ok(()),
+            Err(e)
+                if attempt < 5
+                    && (matches!(
+                        e.kind(),
+                        ErrorKind::PermissionDenied
+                            | ErrorKind::WouldBlock
+                            | ErrorKind::AlreadyExists
+                    ) || matches!(e.raw_os_error(), Some(5 | 32 | 33))) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(30 + attempt * 5));
+            }
+            Err(e) => return Err(format!("storage:persist:{}", e.raw_os_error().unwrap_or(0))),
+        }
     }
-    fs::create_dir_all(root).map_err(|_| "storage")?;
+    unreachable!()
+}
+fn publish(root: &Path, data: &Value) -> Result<(), String> {
+    if !local(root) || account_synced(root) {
+        return Err("storage:synced".into());
+    }
+    fs::create_dir_all(root).map_err(|_| "storage:mkdir")?;
     let _lock = inventory_lock(root)?;
     let current = root.join("current");
-    if synced(&current) {
-        return Err("storage");
+    if account_synced(&current) {
+        return Err("storage:synced".into());
     }
     let old = match fs::read(&current) {
-        Ok(v) if v == b"a" => Some("a"),
-        Ok(v) if v == b"b" => Some("b"),
+        Ok(v) => match std::str::from_utf8(&v).map(str::trim) {
+            Ok("a") => Some("a"),
+            Ok("b") => Some("b"),
+            _ => None,
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        _ => return Err("storage"),
+        _ => return Err("storage:pointer".into()),
     };
     let slot = if old == Some("a") { "b" } else { "a" };
     let dir = root.join(slot);
-    if synced(&dir) {
-        return Err("storage");
+    if account_synced(&dir) {
+        return Err("storage:synced".into());
     }
-    fs::create_dir_all(&dir).map_err(|_| "storage")?;
+    fs::create_dir_all(&dir).map_err(|_| "storage:mkdir")?;
     let names = ["player_servants.json", "account_snapshot.json"];
     for (name, document) in names.iter().zip([&inventory(data), data]) {
         let path = dir.join(name);
-        if synced(&path) {
-            return Err("storage");
+        if account_synced(&path) {
+            return Err("storage:synced".into());
         }
-        write_atomic(&path, &serde_json::to_vec(document).map_err(|_| "storage")?)?;
+        write_atomic(
+            &path,
+            &serde_json::to_vec(document).map_err(|_| "storage:write")?,
+        )?;
     }
     write_atomic(&current, slot.as_bytes())?;
     if let Some(prev) = old {
         for name in names {
             let path = root.join(prev).join(name);
-            if !synced(&path) {
+            if !account_synced(&path) {
                 let _ = fs::remove_file(path);
             }
         }
@@ -933,6 +1026,45 @@ mod tests {
         assert_eq!(saved, inventory(&data));
         fs::create_dir(root.join(".stfolder")).unwrap();
         assert!(publish(&root, &data).is_err());
+    }
+    #[test]
+    fn repair_and_rotate_slots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("CN");
+        fs::create_dir(&root).unwrap();
+        let current = root.join("current");
+        let (catalog, doc) = fixture();
+        let mut data = project(doc.to_string().as_bytes(), &catalog).unwrap();
+        for (i, (pointer, slot)) in [
+            (&b"a\r\n"[..], "b"),
+            (b"broken", "a"),
+            (b"\xff", "a"),
+            (b" a ", "b"),
+            (b"b\r\n", "a"),
+            (b"a", "b"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            fs::write(&current, pointer).unwrap();
+            data["items"][0]["count"] = json!(i + 1);
+            let dir = root.join(slot);
+            fs::create_dir_all(&dir).unwrap();
+            let target = dir.join("account_snapshot.json");
+            fs::write(&target, b"stale").unwrap();
+            #[cfg(windows)]
+            {
+                let mut perms = fs::metadata(&target).unwrap().permissions();
+                perms.set_readonly(true);
+                fs::set_permissions(&target, perms).unwrap();
+            }
+            publish(&root, &data).unwrap();
+            assert_eq!(fs::read_to_string(&current).unwrap(), slot);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(target).unwrap()).unwrap(),
+                data
+            );
+        }
     }
     #[test]
     fn synthetic_catalog_replay() {
