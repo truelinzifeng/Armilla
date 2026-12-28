@@ -2,7 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AccountSnapshot } from '@/utils/accountLibrary';
 import { isTauri } from '@/utils/paths';
-import type { GameDataRegion } from './maafgoFarmingService';
+import { open } from '@tauri-apps/plugin-dialog';
+import { resetFaceProgress, type GameDataRegion } from './maafgoFarmingService';
 
 export interface AccountTools {
   script: string | null;
@@ -12,35 +13,83 @@ export function accountTools(action: 'read' | 'script' | 'directory' | 'launch' 
   return invoke<AccountTools>('account_tools', { action });
 }
 
+type Action =
+  | 'read'
+  | 'clipboard'
+  | 'file'
+  | 'latest'
+  | 'script'
+  | 'directory'
+  | 'launch'
+  | 'clear';
 type State = {
+  tools: AccountTools | null;
   snapshot: AccountSnapshot | null;
-  phase: 'idle' | 'reading' | 'importing';
+  phase: 'idle' | 'reading' | 'importing' | 'choosing' | 'tools';
   stage: string;
   error: string;
   ready: boolean;
 };
 function createLibrary(region: GameDataRegion) {
-  let state: State = { snapshot: null, phase: 'idle', stage: '', error: '', ready: false };
+  let state: State = {
+    tools: null,
+    snapshot: null,
+    phase: 'idle',
+    stage: '',
+    error: '',
+    ready: false,
+  };
   const listeners = new Set<() => void>();
   function update(patch: Partial<State>) {
     state = { ...state, ...patch };
     listeners.forEach((fn) => fn());
   }
-  async function run(source: 'read' | 'clipboard' | 'file' | 'latest', path?: string) {
+  function report(error: string) {
+    if (state.phase === 'idle') update({ error, stage: '' });
+  }
+  async function loadTools() {
+    const tools = state.tools;
+    try {
+      const paths = await accountTools('read');
+      if (state.tools === tools) update({ tools: paths });
+    } catch {
+      if (!state.error) report('toolError');
+    }
+  }
+  async function run(source: Action, path?: string) {
     const reading = source === 'read';
     if (state.phase !== 'idle' || (reading && state.ready)) return;
-    update({
-      phase: reading ? 'reading' : 'importing',
-      error: '',
-      stage: reading
+    const tool =
+      source === 'script' || source === 'directory' || source === 'launch' || source === 'clear';
+    const picking = source === 'file' && !path;
+    const phase = tool ? 'tools' : reading ? 'reading' : picking ? 'choosing' : 'importing';
+    const stage = tool
+      ? 'busy'
+      : reading
         ? 'reading'
-        : source === 'clipboard'
-          ? 'readingClipboard'
-          : source === 'latest'
-            ? 'readingLatest'
-            : 'importing',
-    });
+        : picking
+          ? 'pickFile'
+          : source === 'clipboard'
+            ? 'readingClipboard'
+            : source === 'latest'
+              ? 'readingLatest'
+              : 'importing';
+    update({ phase, stage, error: '' });
     try {
+      if (tool) {
+        const tools = await accountTools(source);
+        update({ tools, stage: source === 'launch' ? 'started' : '' });
+        return;
+      }
+      if (picking) {
+        const chosen = await open({ multiple: false, directory: false });
+        if (!chosen) {
+          update({ stage: '' });
+          return;
+        }
+        path = chosen;
+        update({ phase: 'importing', stage: 'importing' });
+      }
       let rawText: string | undefined;
       if (source === 'clipboard') {
         try {
@@ -52,6 +101,7 @@ function createLibrary(region: GameDataRegion) {
         if (new TextEncoder().encode(rawText).length > 64 * 1024 * 1024) throw 'tooLarge';
         update({ stage: 'importing' });
       }
+      if (!reading) resetFaceProgress(region);
       const snapshot = await invoke<AccountSnapshot | null>('account_library', {
         region,
         path,
@@ -64,15 +114,23 @@ function createLibrary(region: GameDataRegion) {
       const code = String(e);
       const error = reading
         ? 'readError'
-        : code === 'region'
-          ? 'wrongRegion'
-          : code === 'directory'
-            ? 'badDirectory'
-            : code === 'empty'
-              ? 'emptyDirectory'
-              : ['clipboardDenied', 'clipboardEmpty', 'tooLarge', 'timeout'].includes(code)
-                ? code
-                : 'invalid';
+        : code === 'directory'
+          ? 'badDirectory'
+          : tool
+            ? 'toolError'
+            : code === 'region'
+              ? 'wrongRegion'
+              : code === 'empty'
+                ? 'emptyDirectory'
+                : [
+                      'clipboardDenied',
+                      'clipboardEmpty',
+                      'tooLarge',
+                      'chooseDirectory',
+                      'storage',
+                    ].includes(code)
+                  ? code
+                  : 'invalid';
       update({ error, stage: '' });
     } finally {
       update({ phase: 'idle' });
@@ -87,6 +145,9 @@ function createLibrary(region: GameDataRegion) {
       };
     },
     read: () => run('read'),
+    perform: run,
+    report,
+    loadTools,
     importFile: (path?: string) => run(path ? 'file' : 'latest', path),
     importClipboard: () => run('clipboard'),
   };
@@ -100,6 +161,9 @@ export function useAccountLibrary(region: GameDataRegion, enabled = true) {
   }, [store, enabled]);
   return {
     ...state,
+    perform: store.perform,
+    report: store.report,
+    loadTools: store.loadTools,
     snapshot: enabled ? state.snapshot : null,
     importFile: store.importFile,
     importClipboard: store.importClipboard,

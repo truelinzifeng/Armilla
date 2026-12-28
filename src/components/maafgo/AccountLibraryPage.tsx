@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ClipboardPaste,
@@ -11,11 +11,10 @@ import {
 } from 'lucide-react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { open } from '@tauri-apps/plugin-dialog';
 
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
-import { accountTools, useAccountLibrary, type AccountTools } from '@/services/accountLibrary';
+import { useAccountLibrary } from '@/services/accountLibrary';
 import {
   accountFace,
   subscribeFaces,
@@ -54,29 +53,27 @@ export function AccountLibraryPage() {
 
 function Library({ region }: { region: GameDataRegion }) {
   const { t } = useTranslation();
-  const { snapshot, importFile, importClipboard, loading, stage, error } =
+  const { snapshot, perform, report, tools, loadTools, loading, phase, stage, error } =
     useAccountLibrary(region);
-  const [tools, setTools] = useState<AccountTools | null>(null);
   const [settings, setSettings] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (error === 'chooseDirectory') setSettings(true);
+  }, [error]);
+  useEffect(() => {
+    if (settings) settingsDialog.current?.showModal();
+  }, [settings]);
   const revision = useSyncExternalStore(subscribeBattleCatalog, getBattleCatalogRevision);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [view, setView] = useState<'servants' | 'items'>('servants');
   const [bond, setBond] = useState('');
-  const running = useRef(false);
   const desktop = isTauri();
 
   useEffect(() => {
     if (!desktop) return;
-    void accountTools('read')
-      .then((paths) => {
-        setTools(paths);
-        if (!paths.script) setSettings(true);
-      })
-      .catch(() => setMessage(t('account.toolError')));
+    void loadTools();
     ensureBackgroundGameDataRefresh(region);
-  }, [desktop, region, t]);
+  }, [desktop, region, loadTools]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -91,66 +88,19 @@ function Library({ region }: { region: GameDataRegion }) {
     };
   }, [desktop, region, revision]);
 
-  const perform = useCallback(
-    async (
-      action: 'clipboard' | 'file' | 'latest' | 'launch' | 'script' | 'directory' | 'clear',
-      path?: string,
-    ) => {
-      if (running.current || loading) return;
-      running.current = true;
-      setBusy(true);
-      setMessage('');
-      try {
-        if (action === 'clipboard') {
-          await importClipboard();
-        } else if (action === 'file' || action === 'latest') {
-          const file =
-            action === 'file'
-              ? (path ?? (await open({ multiple: false, directory: false })))
-              : undefined;
-          if (action === 'file' && !file) return;
-          await importFile(file ?? undefined);
-        } else {
-          setTools(await accountTools(action));
-          if (action === 'launch') setMessage(t('account.started'));
-        }
-      } catch (error) {
-        if (error === 'clipboardEmpty' || error === 'clipboardDenied' || error === 'tooLarge') {
-          setMessage(t('account.' + error));
-          return;
-        }
-        const key =
-          error === 'region'
-            ? 'wrongRegion'
-            : error === 'directory'
-              ? 'badDirectory'
-              : error === 'empty'
-                ? 'emptyDirectory'
-                : action === 'clipboard' || action === 'file' || action === 'latest'
-                  ? 'invalid'
-                  : 'toolError';
-        setMessage(t('account.' + key));
-      } finally {
-        running.current = false;
-        setBusy(false);
-      }
-    },
-    [loading, importFile, importClipboard, t],
-  );
-
   useEffect(() => {
     if (!desktop) return;
     let alive = true;
     const listener = getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
       if (!alive || payload.type !== 'drop') return;
       if (payload.paths.length === 1) void perform('file', payload.paths[0]);
-      else setMessage(t('account.oneFile'));
+      else report('oneFile');
     });
     return () => {
       alive = false;
       void listener.then((off) => off()).catch(() => {});
     };
-  }, [desktop, perform, t]);
+  }, [desktop, perform, report]);
 
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
@@ -173,7 +123,7 @@ function Library({ region }: { region: GameDataRegion }) {
       document.removeEventListener('keydown', escape);
     };
   }, [menu]);
-  const disabled = busy || loading || !desktop;
+  const disabled = loading || !desktop;
   return (
     <FeaturePageShell
       title={t('account.title')}
@@ -208,38 +158,37 @@ function Library({ region }: { region: GameDataRegion }) {
                 <ClipboardPaste size={16} />
                 {t('account.clipboard')}
               </button>
-              <div className="relative" ref={menuBox}>
+              <div className="relative inline-flex" ref={menuBox}>
                 <button
-                  ref={trigger}
-                  className="mg-btn"
+                  className="mg-btn rounded-r-none"
                   disabled={disabled}
-                  aria-expanded={menu}
-                  onClick={() => setMenu(!menu)}
+                  onClick={() => {
+                    setMenu(false);
+                    void perform('file');
+                  }}
                 >
                   <FileUp size={16} />
-                  {t('account.import')} ▾
+                  {t('account.import')}
+                </button>
+                <button
+                  ref={trigger}
+                  className="mg-btn rounded-l-none -ml-px px-2"
+                  disabled={disabled}
+                  aria-expanded={menu}
+                  aria-label={t('account.moreImports')}
+                  onClick={() => setMenu(!menu)}
+                >
+                  ▾
                 </button>
                 {menu && (
                   <div className="absolute left-0 top-full mt-1 z-50 rounded-md border border-border bg-bg-primary shadow-lg p-1 w-48 text-[13px]">
                     <button
                       className="flex gap-2 items-center w-full hover:bg-bg-hover rounded p-2"
                       disabled={disabled}
-                      onClick={() => {
-                        setMenu(false);
-                        void perform('file');
-                      }}
-                    >
-                      <FileUp size={15} />
-                      {t('account.pickFile')}
-                    </button>
-                    <button
-                      className="flex gap-2 items-center w-full hover:bg-bg-hover rounded p-2"
-                      disabled={disabled}
                       title={tools?.directory ?? undefined}
                       onClick={() => {
                         setMenu(false);
-                        if (tools?.directory) void perform('latest');
-                        else setSettings(true);
+                        void perform('latest');
                       }}
                     >
                       <FolderOpen size={15} />
@@ -268,7 +217,29 @@ function Library({ region }: { region: GameDataRegion }) {
               </button>
             </div>
             {settings && (
-              <div className="border-t border-border pt-2 text-[13px] text-text-secondary space-y-2">
+              <dialog
+                ref={settingsDialog}
+                aria-label={t('account.tools')}
+                className="m-auto w-[510px] max-w-[94vw] rounded-lg bg-bg-primary text-text-secondary border border-border p-5 text-[13px] shadow-xl backdrop:bg-black/30 space-y-3"
+                onClose={() => {
+                  setSettings(false);
+                  if (error === 'chooseDirectory') report('');
+                }}
+              >
+                <div className="flex justify-between items-center">
+                  <strong className="text-base text-text-primary">{t('account.tools')}</strong>
+                  <button
+                    className="mg-btn mg-btn--ghost mg-btn--sm"
+                    onClick={() => settingsDialog.current?.close()}
+                  >
+                    {t('account.closeFace')}
+                  </button>
+                </div>
+                {error && (
+                  <p role="alert" className="text-text-primary font-medium">
+                    {t('account.' + error)}
+                  </p>
+                )}
                 <strong>{t('account.guide')}</strong>
                 <ol className="list-decimal pl-5 space-y-1">
                   {['step1', 'step2', 'step3'].map((k) => (
@@ -280,7 +251,7 @@ function Library({ region }: { region: GameDataRegion }) {
                   disabled={!desktop}
                   onClick={() =>
                     void openUrl('https://github.com/L-Molish/PaperMoon-FGOHelper/releases').catch(
-                      () => setMessage(t('account.openError')),
+                      () => report('openError'),
                     )
                   }
                 >
@@ -311,9 +282,9 @@ function Library({ region }: { region: GameDataRegion }) {
                     {t('account.clear')}
                   </button>
                 )}
-              </div>
+              </dialog>
             )}
-            {loading ? (
+            {phase === 'importing' || phase === 'reading' ? (
               <div role="status" className="text-xs text-text-secondary">
                 {t('account.' + (stage || 'busy'))} · {t('account.background')}
                 <progress
@@ -322,9 +293,9 @@ function Library({ region }: { region: GameDataRegion }) {
                 />
               </div>
             ) : (
-              (busy || message || error || stage) && (
+              (error || stage) && (
                 <p role="status" className="text-[13px] text-text-secondary">
-                  {busy ? t('account.busy') : message || t('account.' + (error || stage))}
+                  {t('account.' + (error || stage))}
                 </p>
               )
             )}
@@ -504,96 +475,119 @@ function Portrait({
   );
 }
 
+type FaceSelection = {
+  id: number;
+  name: string;
+  region: GameDataRegion;
+  url: string;
+  setUrl: (next: string) => void;
+};
 function AccountPortrait({
   id,
   region,
   name,
-}: {
-  id: number;
-  region: GameDataRegion;
-  name: string;
-}) {
+  show,
+}: Pick<FaceSelection, 'id' | 'region' | 'name'> & { show: (selection: FaceSelection) => void }) {
   const { t } = useTranslation();
-  const key = 'asterloop.face.' + region + '.' + id;
-  const [url, setUrl] = useState(() => localStorage.getItem(key) ?? '');
+  const [url, setUrl] = useState(
+    () => localStorage.getItem('asterloop.face.' + region + '.' + id) ?? '',
+  );
+  return (
+    <button
+      type="button"
+      className="shrink-0 cursor-pointer rounded hover:ring-2 ring-accent"
+      onClick={() => show({ id, region, name, url, setUrl })}
+      title={t('account.portrait')}
+      aria-label={name + ' · ' + t('account.portrait')}
+    >
+      <Portrait key={url} id={id} name={name} region={region} url={url} />
+    </button>
+  );
+}
+function FaceDialog({
+  id,
+  name,
+  region,
+  url,
+  setUrl,
+  close,
+}: FaceSelection & { close: () => void }) {
+  const { t } = useTranslation();
   const dialog = useRef<HTMLDialogElement>(null);
   const [options, setOptions] = useState<FaceOption[] | null>(null);
-  function show() {
+  useEffect(() => {
+    let active = true;
     dialog.current?.showModal();
-    setOptions(null);
-    void servantFaceOptions(id, region)
-      .then((rows) => setOptions(rows ?? []))
-      .catch(() => setOptions([]));
-  }
+    void servantFaceOptions(id, region).then(
+      (rows) => {
+        if (active) setOptions(rows ?? []);
+      },
+      () => {
+        if (active) setOptions([]);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [id, region]);
   function select(next: string) {
+    const key = 'asterloop.face.' + region + '.' + id;
     if (next) localStorage.setItem(key, next);
     else localStorage.removeItem(key);
     setUrl(next);
     dialog.current?.close();
   }
   return (
-    <>
-      <button
-        type="button"
-        className="shrink-0 cursor-pointer rounded hover:ring-2 ring-accent"
-        onClick={show}
-        title={t('account.portrait')}
-        aria-label={name + ' · ' + t('account.portrait')}
-      >
-        <Portrait key={url} id={id} name={name} region={region} url={url} />
-      </button>
-      <dialog
-        ref={dialog}
-        aria-label={t('account.portrait')}
-        className="m-auto rounded-lg bg-bg-primary text-text-primary border border-border p-4 w-[370px] max-h-[70vh] shadow-xl backdrop:bg-black/30"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) dialog.current?.close();
-        }}
-      >
-        <div className="flex justify-between items-center gap-2">
-          <strong className="truncate">{name}</strong>
-          <button
-            className="mg-btn mg-btn--ghost mg-btn--sm"
-            onClick={() => dialog.current?.close()}
-          >
-            {t('account.closeFace')}
-          </button>
-        </div>
-        {options?.length ? (
-          <div className="grid grid-cols-4 gap-2 my-3">
-            {options.map((o) => {
-              const label =
-                o.kind === 'costume'
-                  ? o.name || t('account.costume') + ' ' + o.id
-                  : t('account.stage' + o.id, { defaultValue: o.id });
-              return (
-                <button
-                  key={o.kind + o.id}
-                  title={label}
-                  className="grid justify-items-center p-1 rounded hover:bg-bg-hover aria-pressed:ring-2 ring-accent cursor-pointer"
-                  aria-pressed={url === o.url}
-                  onClick={() => select(o.url)}
-                >
-                  <Portrait id={id} region={region} name={name} url={o.url} />
-                  <span className="text-xs truncate w-full mt-1">{label}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="my-3 text-sm">{t(options ? 'account.faceMissing' : 'account.busy')}</p>
-        )}
-        <button className="mg-btn w-full" onClick={() => select('')}>
-          {t('account.resetFace')}
+    <dialog
+      onClose={close}
+      ref={dialog}
+      aria-label={t('account.portrait')}
+      className="m-auto rounded-lg bg-bg-primary text-text-primary border border-border p-4 w-[370px] max-h-[70vh] shadow-xl backdrop:bg-black/30"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) dialog.current?.close();
+      }}
+    >
+      <div className="flex justify-between items-center gap-2">
+        <strong className="truncate">{name}</strong>
+        <button className="mg-btn mg-btn--ghost mg-btn--sm" onClick={() => dialog.current?.close()}>
+          {t('account.closeFace')}
         </button>
-      </dialog>
-    </>
+      </div>
+      {options?.length ? (
+        <div className="grid grid-cols-4 gap-2 my-3">
+          {options.map((o) => {
+            const label =
+              o.kind === 'costume'
+                ? o.name || t('account.costume') + ' ' + o.id
+                : t('account.stage' + o.id, { defaultValue: o.id });
+            return (
+              <button
+                key={o.kind + o.id}
+                title={label}
+                className="grid justify-items-center p-1 rounded hover:bg-bg-hover aria-pressed:ring-2 ring-accent cursor-pointer"
+                aria-pressed={url === o.url}
+                onClick={() => select(o.url)}
+              >
+                <Portrait id={id} region={region} name={name} url={o.url} />
+                <span className="text-xs truncate w-full mt-1">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="my-3 text-sm">{t(options ? 'account.faceMissing' : 'account.busy')}</p>
+      )}
+      <button className="mg-btn w-full" onClick={() => select('')}>
+        {t('account.resetFace')}
+      </button>
+    </dialog>
   );
 }
 
 function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<FaceSelection | null>(null);
   const [cls, setCls] = useState('');
   const [grand, setGrand] = useState(false);
   const [grail, setGrail] = useState('allGrails');
@@ -705,6 +699,7 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
           ))}
         </select>
       </div>
+      {selected && <FaceDialog {...selected} close={() => setSelected(null)} />}
       <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,216px),1fr))]">
         {rows.map((s) => (
           <article
@@ -720,7 +715,7 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
                   : (s.rarity ?? 0)
             }
           >
-            <AccountPortrait id={s.id} name={s.name} region={data.region} />
+            <AccountPortrait show={setSelected} id={s.id} name={s.name} region={data.region} />
             <div className="min-w-0 text-[12px] text-text-secondary tabular-nums leading-[18px]">
               <h3 className="truncate font-semibold text-[13px] text-text-primary" title={s.name}>
                 {catalog?.servants[s.id]?.name || s.name}

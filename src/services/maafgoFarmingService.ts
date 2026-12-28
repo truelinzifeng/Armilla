@@ -378,7 +378,7 @@ async function imageJob<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 export function servantFaceOptions(svtId: number, region: GameDataRegion) {
-  return imageJob(() => invoke<FaceOption[] | null>('get_servant_face_options', { svtId, region }));
+  return invoke<FaceOption[] | null>('get_servant_face_options', { svtId, region });
 }
 const progressListeners = new Set<() => void>();
 const progress = { CN: { done: 0, total: 0 }, JP: { done: 0, total: 0 } };
@@ -391,8 +391,17 @@ export function subscribeFaces(fn: () => void) {
 export function faceProgress(region: GameDataRegion) {
   return progress[region];
 }
+// Ignore completions from the previous import or region after a reset.
+const faceGeneration = { CN: 0, JP: 0 };
+export function resetFaceProgress(region: GameDataRegion) {
+  faceGeneration[region]++;
+  if (!progress[region].total) return;
+  progress[region] = { done: 0, total: 0 };
+  progressListeners.forEach((fn) => fn());
+}
 function countFace(region: GameDataRegion, field: 'done' | 'total') {
   const prev = progress[region];
+  if (field === 'done' && prev.done + 1 >= prev.total) return resetFaceProgress(region);
   progress[region] = { ...prev, [field]: prev[field] + 1 };
   progressListeners.forEach((fn) => fn());
 }
@@ -403,6 +412,7 @@ export function accountFace(svtId: number, region: GameDataRegion, url?: string)
   if (cached) return Promise.resolve(cached);
   const pending = tauriAssetInFlight.get(key);
   if (pending) return pending;
+  const generation = faceGeneration[region];
   const request = imageJob(() =>
     url
       ? invoke<string | null>('get_maafgo_face_url_data', { url, region })
@@ -414,7 +424,7 @@ export function accountFace(svtId: number, region: GameDataRegion, url?: string)
     })
     .finally(() => {
       if (tauriAssetInFlight.get(key) === request) tauriAssetInFlight.delete(key);
-      if (!url) countFace(region, 'done');
+      if (!url && faceGeneration[region] === generation) countFace(region, 'done');
     });
   tauriAssetInFlight.set(key, request);
   if (!url) countFace(region, 'total');
@@ -574,7 +584,7 @@ export async function refreshGameData(
   const res = isTauri()
     ? await invoke<GameDataRefreshResult>('refresh_game_data', { region, force })
     : await apiPost<GameDataRefreshResult>('/game-data/refresh', { region, force });
-  if (res.status === 'updated' || res.status === 'up_to_date') {
+  if (res.status === 'updated') {
     clearMaafgoAssetCache();
     await loadBattleCatalog(region, true);
   }
@@ -1736,6 +1746,8 @@ const tauriAssetInFlight = new Map<string, Promise<string | null>>();
 export function clearMaafgoAssetCache(): void {
   tauriAssetSuccessCache.clear();
   tauriAssetInFlight.clear();
+  resetFaceProgress('CN');
+  resetFaceProgress('JP');
 }
 
 /**

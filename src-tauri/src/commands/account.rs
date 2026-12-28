@@ -2,10 +2,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 use tauri::{AppHandle, Manager, Window};
 use tauri_plugin_dialog::DialogExt;
@@ -139,11 +140,16 @@ pub async fn account_tools(
             return Ok(tools);
         }
         "script" => {
-            let Some(file) = app
-                .dialog()
-                .file()
-                .add_filter("Windows", &["cmd", "bat", "exe"])
-                .blocking_pick_file()
+            let picker = app.clone();
+            let Some(file) = tokio::task::spawn_blocking(move || {
+                picker
+                    .dialog()
+                    .file()
+                    .add_filter("Windows", &["cmd", "bat", "exe"])
+                    .blocking_pick_file()
+            })
+            .await
+            .map_err(|_| "script")?
             else {
                 return defaults(&app, tools);
             };
@@ -154,7 +160,12 @@ pub async fn account_tools(
             tools.script = Some(path);
         }
         "directory" => {
-            let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+            let picker = app.clone();
+            let Some(folder) =
+                tokio::task::spawn_blocking(move || picker.dialog().file().blocking_pick_folder())
+                    .await
+                    .map_err(|_| "directory")?
+            else {
                 return defaults(&app, tools);
             };
             let path = folder.into_path().map_err(|_| "directory")?;
@@ -188,7 +199,9 @@ fn capture(path: &Path) -> bool {
 const CAPTURE_LIMIT: u64 = 64 * 1024 * 1024;
 
 fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
-    let tools = defaults(app, read_tools(app)?)?;
+    let configured = read_tools(app)?;
+    let needs_directory = configured.directory.is_none();
+    let tools = defaults(app, configured)?;
     let dir = tools.directory.ok_or("directory")?;
     if !local(&dir) || synced(&dir) {
         return Err("directory");
@@ -240,7 +253,11 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
         })
         .max()
         .map(|(_, path)| path)
-        .ok_or("empty")
+        .ok_or(if needs_directory {
+            "chooseDirectory"
+        } else {
+            "empty"
+        })
 }
 
 fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
@@ -258,6 +275,10 @@ fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
     if synced(&root) {
         return Err("storage");
     }
+    if !root.exists() {
+        return Ok(Value::Null);
+    }
+    let _lock = inventory_lock(&root)?;
     let current = root.join("current");
     if synced(&current) {
         return Err("storage");
@@ -319,72 +340,634 @@ pub async fn account_library(
         if path.as_ref().is_some_and(|p| !capture(p)) {
             return Err("file");
         }
-        let root = super::utils::get_exe_directory().map_err(|_| "runtime")?;
-        let (python, args) =
-            super::battle_editor::resolve_editor_python(&root).map_err(|_| "runtime")?;
-        let mut command = Command::new(python);
-        command
-            .args(args)
-            .arg("-B")
-            .arg(root.join("agent/account_library.py"))
-            .current_dir(root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let mut child = command.spawn().map_err(|_| "runtime")?;
-        let mut request = json!({ "region": region, "path": path });
-        if let Some(text) = raw_text {
-            request["rawText"] = Value::String(text);
-        }
-        // Drain both pipes concurrently. Neither a blocked write nor a full stdout
-        // pipe can prevent the supervisor from enforcing the deadline.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        let stdin = child.stdin.take().ok_or("runtime")?;
-        let mut stdout = child.stdout.take().ok_or("runtime")?;
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = serde_json::to_writer(stdin, &request);
-        });
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = tx.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
-        });
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if std::time::Instant::now() < deadline => {
-                    std::thread::sleep(std::time::Duration::from_millis(40))
-                }
-                result => {
-                    let _ = child.kill();
-                    std::thread::spawn(move || {
-                        let _ = child.wait();
-                    });
-                    return Err(if result.is_err() {
-                        "runtime"
-                    } else {
-                        "timeout"
-                    });
-                }
-            }
-        };
-        if status.code() == Some(2) {
+        if region != "CN" {
             return Err("region");
         }
-        if !status.success() {
-            return Err("invalid");
-        }
-        let bytes = rx
-            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
-            .map_err(|_| "timeout")?
-            .map_err(|_| "runtime")?;
-        serde_json::from_slice(&bytes).map_err(|_| "invalid")
+        let raw = match (path, raw_text) {
+            (Some(path), None) => {
+                if synced(&path) {
+                    return Err("directory");
+                }
+                let file = fs::File::open(path).map_err(|_| "file")?;
+                let mut bytes = Vec::new();
+                file.take(CAPTURE_LIMIT + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "file")?;
+                bytes
+            }
+            (None, Some(text)) => text.into_bytes(),
+            _ => return Err("invalid"),
+        };
+        let data = project(&raw, catalog()?)?;
+        let root = app
+            .path()
+            .local_data_dir()
+            .map_err(|_| "storage")?
+            .join("Asterloop/accounts/CN");
+        publish(&root, &data)?;
+        Ok(data)
     })
     .await
     .map_err(|_| "runtime")?
+}
+type ImportResult<T> = Result<T, &'static str>;
+
+fn number(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| {
+        let s = v.as_str()?;
+        (s.len() <= 19 && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse().ok())
+            .flatten()
+    })
+}
+fn positive(v: &Value) -> ImportResult<u64> {
+    number(v).filter(|n| *n > 0).ok_or("invalid")
+}
+
+// Decode only fields used by the projection. Never forward raw rows or parser errors.
+#[derive(Deserialize)]
+struct Login {
+    response: Vec<LoginResult>,
+    cache: Cache,
+}
+#[derive(Deserialize)]
+struct LoginResult {
+    #[serde(default)]
+    nid: Value,
+    #[serde(default, rename = "resCode")]
+    code: Value,
+}
+#[derive(Deserialize)]
+struct Cache {
+    replaced: Tables,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Tables {
+    user_svt: Vec<Card>,
+    user_svt_collection: Vec<Bond>,
+    #[serde(default)]
+    user_svt_grand: Value,
+    #[serde(default)]
+    user_item: Vec<Item>,
+    #[serde(default)]
+    user_game: Vec<Game>,
+    #[serde(default)]
+    global_user: Option<serde::de::IgnoredAny>,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Game {
+    friend_code: Value,
+    rkchannel: Value,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Card {
+    id: Value,
+    svt_id: Value,
+    status: Value,
+    lv: Value,
+    level: Value,
+    treasure_device_lv1: Value,
+    treasure_device_lv: Value,
+    treasure_dev_lv: Value,
+    td_lv: Value,
+    exceed_count: Value,
+    skill_lv1: Value,
+    skill_lv2: Value,
+    skill_lv3: Value,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Bond {
+    svt_id: Value,
+    friendship_rank: Value,
+    friendship_exceed_count: Value,
+}
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Item {
+    item_id: Value,
+    num: Value,
+}
+
+fn login_json(raw: &[u8]) -> Option<Login> {
+    // A copied response may have headers or a footer. Bound attempts on malformed data.
+    let mut rest = raw;
+    for _ in 0..8 {
+        let start = rest.iter().position(|&b| b == b'{')?;
+        rest = &rest[start..];
+        if let Ok(doc) = Login::deserialize(&mut serde_json::Deserializer::from_slice(rest)) {
+            return Some(doc);
+        }
+        rest = &rest[1..];
+    }
+    None
+}
+
+fn parse_login(raw: &[u8]) -> ImportResult<Login> {
+    use base64::{
+        engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+        Engine,
+    };
+    if raw.is_empty() || raw.len() > CAPTURE_LIMIT as usize {
+        return Err("invalid");
+    }
+    if let Some(doc) = login_json(raw) {
+        return Ok(doc);
+    }
+    // Form encoders use literal '+' for whitespace. Decode it before %2B,
+    // and only for JSON so standard Base64 keeps its '+' alphabet.
+    let mut decoded = urlencoding::decode_binary(raw);
+    if decoded.contains(&b'{') && raw.contains(&b'+') {
+        let mut form = raw.to_vec();
+        for byte in &mut form {
+            if *byte == b'+' {
+                *byte = b' ';
+            }
+        }
+        decoded = std::borrow::Cow::Owned(urlencoding::decode_binary(&form).into_owned());
+    }
+    if matches!(decoded, std::borrow::Cow::Owned(_)) {
+        if let Some(doc) = login_json(&decoded) {
+            return Ok(doc);
+        }
+    }
+    for part in decoded.split(|b| !(b.is_ascii_alphanumeric() || b"+/=".contains(b))) {
+        let part = part.strip_prefix(b"toplogin=").unwrap_or(part);
+        if part.len() < 64 {
+            continue;
+        }
+        if let Ok(bytes) = STANDARD
+            .decode(part)
+            .or_else(|_| STANDARD_NO_PAD.decode(part))
+        {
+            if let Some(doc) = login_json(&bytes) {
+                return Ok(doc);
+            }
+        }
+    }
+    Err("invalid")
+}
+
+#[derive(Deserialize)]
+struct Record {
+    id: Value,
+    name: String,
+    class: String,
+    collection_no: Option<u64>,
+    rarity: Option<u64>,
+    #[serde(default)]
+    aliases: Vec<Value>,
+}
+#[derive(Default)]
+struct Catalog {
+    servants: HashMap<u64, Record>,
+    aliases: HashMap<u64, u64>,
+    equips: HashSet<u64>,
+}
+impl Catalog {
+    fn canonical(&self, id: u64) -> u64 {
+        self.aliases.get(&id).copied().unwrap_or(id)
+    }
+    fn load(agent: &Path) -> ImportResult<Self> {
+        #[derive(Deserialize)]
+        struct List {
+            servants: Vec<Record>,
+        }
+        #[derive(Deserialize)]
+        struct Extras {
+            equips: Vec<Equip>,
+        }
+        #[derive(Deserialize)]
+        struct Equip {
+            id: u64,
+        }
+        fn read<T: serde::de::DeserializeOwned>(p: PathBuf) -> ImportResult<T> {
+            let bytes = fs::read(p).map_err(|_| "runtime")?;
+            serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))
+                .map_err(|_| "runtime")
+        }
+        let list: List = read(agent.join("custom/servant_list.json"))?;
+        let extra: Extras = read(agent.join("battle_editor/data/catalog.json"))?;
+        let mut catalog = Self::default();
+        catalog
+            .equips
+            .extend(extra.equips.into_iter().map(|e| e.id));
+        for record in list.servants {
+            let id = positive(&record.id)?;
+            if id == 1700100 {
+                continue;
+            }
+            for alias in &record.aliases {
+                let alias = positive(alias)?;
+                if catalog
+                    .aliases
+                    .insert(alias, id)
+                    .is_some_and(|prev| prev != id)
+                {
+                    return Err("runtime");
+                }
+            }
+            if catalog.servants.insert(id, record).is_some() {
+                return Err("runtime");
+            }
+        }
+        Ok(catalog)
+    }
+}
+fn catalog() -> ImportResult<&'static Catalog> {
+    static DATA: std::sync::OnceLock<Catalog> = std::sync::OnceLock::new();
+    if let Some(data) = DATA.get() {
+        return Ok(data);
+    }
+    let path = super::utils::get_exe_directory()
+        .map_err(|_| "runtime")?
+        .join("agent");
+    let loaded = Catalog::load(&path)?;
+    Ok(DATA.get_or_init(|| loaded))
+}
+
+#[derive(Default)]
+struct Held {
+    forms: BTreeSet<u64>,
+    copies: usize,
+    score: (bool, u64, u64, u64),
+    details: Value,
+}
+fn project(raw: &[u8], catalog: &Catalog) -> ImportResult<Value> {
+    let doc = parse_login(raw)?;
+    if !doc
+        .response
+        .iter()
+        .any(|r| r.nid == "login" && number(&r.code) == Some(0))
+    {
+        return Err("invalid");
+    }
+    let tables = doc.cache.replaced;
+    if tables.global_user.is_some() {
+        return Err("region");
+    }
+    if let Some(game) = tables.user_game.first() {
+        if number(&game.rkchannel) == Some(1000) {
+            return Err("region");
+        }
+        if let Some(code) = number(&game.friend_code) {
+            let len = game
+                .friend_code
+                .as_str()
+                .map(str::len)
+                .unwrap_or_else(|| code.to_string().len());
+            if len < 12 {
+                return Err("region");
+            }
+        }
+    }
+    let mut grand_cards = HashSet::new();
+    let mut grand_servants = HashSet::new();
+    for entry in tables.user_svt_grand.as_array().into_iter().flatten() {
+        if let Ok(id) = positive(&entry["userSvtId"]) {
+            grand_cards.insert(id);
+        } else if let Ok(id) = positive(&entry["svtId"]) {
+            grand_servants.insert(catalog.canonical(id));
+        }
+    }
+    let mut bonds = HashMap::new();
+    for bond in tables.user_svt_collection {
+        if bonds.insert(positive(&bond.svt_id)?, bond).is_some() {
+            return Err("invalid");
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut held = BTreeMap::<u64, Held>::new();
+    let mut complete = true;
+    for card in tables.user_svt {
+        let instance = positive(&card.id)?;
+        if !seen.insert(instance) {
+            return Err("invalid");
+        }
+        let raw_id = positive(&card.svt_id)?;
+        let id = catalog.canonical(raw_id);
+        if !catalog.servants.contains_key(&id) {
+            complete &= catalog.equips.contains(&raw_id);
+            continue;
+        }
+        if number(&card.status).unwrap_or(0) & 4 != 0 {
+            continue;
+        }
+        let row = held.entry(id).or_default();
+        row.forms.insert(raw_id);
+        row.copies += 1;
+        let level = number(&card.lv)
+            .or_else(|| number(&card.level))
+            .filter(|n| *n <= 120);
+        let np = [
+            &card.treasure_device_lv1,
+            &card.treasure_device_lv,
+            &card.treasure_dev_lv,
+            &card.td_lv,
+        ]
+        .into_iter()
+        .find_map(|v| number(v).filter(|n| (1..=5).contains(n)));
+        let grails = number(&card.exceed_count).filter(|n| *n <= 20).unwrap_or(0);
+        let grand = grand_cards.contains(&instance) || grand_servants.contains(&id);
+        let score = (grand, level.unwrap_or(0), grails, np.unwrap_or(0));
+        if row.copies == 1 || score > row.score {
+            row.score = score;
+            let skills = [card.skill_lv1, card.skill_lv2, card.skill_lv3]
+                .map(|v| number(&v).filter(|n| *n <= 10));
+            row.details = json!({"level":level,"np":np,"grail_count":grails,"is_grand":grand,"skills":skills});
+        }
+    }
+    if held.is_empty() {
+        return Err("invalid");
+    }
+    let mut servants = Vec::with_capacity(held.len());
+    for (id, mut row) in held {
+        let record = &catalog.servants[&id];
+        let mut rank = None;
+        let mut limit = None;
+        row.forms.remove(&id);
+        for form in std::iter::once(id).chain(row.forms) {
+            let Some(bond) = bonds.get(&form) else {
+                continue;
+            };
+            let Some(n) = number(&bond.friendship_rank).filter(|v| *v <= 15) else {
+                continue;
+            };
+            rank.get_or_insert(n);
+            if let Some(extra) = number(&bond.friendship_exceed_count) {
+                let cap = extra.saturating_add(if id == 800100 { 5 } else { 10 });
+                if n <= cap {
+                    rank = Some(n);
+                    limit = (cap <= 15).then_some(cap);
+                    break;
+                }
+            }
+        }
+        let mut item = json!({"id":id,"name":record.name,"class":record.class,"rarity":record.rarity,
+            "collection_no":record.collection_no,"bond_level":rank,"bond_limit":limit,"copies":row.copies});
+        item.as_object_mut()
+            .unwrap()
+            .append(row.details.as_object_mut().unwrap());
+        servants.push(item);
+    }
+    let mut counts = BTreeMap::new();
+    for item in tables.user_item {
+        if let (Ok(id), Ok(count)) = (positive(&item.item_id), positive(&item.num)) {
+            if id < 1 << 53 && count < 1 << 53 {
+                counts.insert(id, count);
+            }
+        }
+    }
+    let items: Vec<_> = counts
+        .into_iter()
+        .map(|(id, count)| json!({"id":id,"count":count}))
+        .collect();
+    Ok(
+        json!({"region":"CN","importedAt":chrono::Utc::now().to_rfc3339(),"servants":servants,"items":items,"complete":complete}),
+    )
+}
+
+fn inventory(data: &Value) -> Value {
+    let rows: Vec<_> = data["servants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            json!({
+                "id":s["id"],"bond_level":s["bond_level"],"bond_limit":s["bond_limit"]
+            })
+        })
+        .collect();
+    json!({"schema_version":1,"kind":"servants","source":"capture","region":data["region"],
+        "captured_at":null,"generated_at":data["importedAt"],"scan_complete":true,
+        "catalog_complete":data["complete"],"count":rows.len(),"servants":rows})
+}
+
+// Match inventory_lock.py: canonical, case-normalized Windows path and a lock
+// overlapping byte zero. No account data is written to the lock file.
+fn inventory_lock(root: &Path) -> ImportResult<fs::File> {
+    use sha2::{Digest, Sha256};
+    let canonical = root.canonicalize().map_err(|_| "storage")?;
+    let path = canonical.to_str().ok_or("storage")?;
+    #[cfg(windows)]
+    let normalized = path.strip_prefix(r"\\?\").unwrap_or(path).to_lowercase();
+    #[cfg(windows)]
+    let path = normalized.as_str();
+    let key = format!("{:x}", Sha256::digest(path.as_bytes()));
+    let lock_path = std::env::temp_dir().join(format!("maafgo-inventory-{key}.lock"));
+    if lock_path.is_symlink() {
+        return Err("storage");
+    }
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)
+        .map_err(|_| "storage")?;
+    let start = std::time::Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(()) => return Ok(lock),
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed().as_secs() < 5 => {
+                std::thread::sleep(std::time::Duration::from_millis(25))
+            }
+            _ => return Err("storage"),
+        }
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> ImportResult<()> {
+    use std::io::Write;
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().ok_or("storage")?).map_err(|_| "storage")?;
+    file.write_all(bytes)
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|_| "storage")?;
+    file.persist(path).map_err(|_| "storage")?;
+    Ok(())
+}
+fn publish(root: &Path, data: &Value) -> ImportResult<()> {
+    if !local(root) || synced(root) {
+        return Err("storage");
+    }
+    fs::create_dir_all(root).map_err(|_| "storage")?;
+    let _lock = inventory_lock(root)?;
+    let current = root.join("current");
+    if synced(&current) {
+        return Err("storage");
+    }
+    let old = match fs::read(&current) {
+        Ok(v) if v == b"a" => Some("a"),
+        Ok(v) if v == b"b" => Some("b"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        _ => return Err("storage"),
+    };
+    let slot = if old == Some("a") { "b" } else { "a" };
+    let dir = root.join(slot);
+    if synced(&dir) {
+        return Err("storage");
+    }
+    fs::create_dir_all(&dir).map_err(|_| "storage")?;
+    let names = ["player_servants.json", "account_snapshot.json"];
+    for (name, document) in names.iter().zip([&inventory(data), data]) {
+        let path = dir.join(name);
+        if synced(&path) {
+            return Err("storage");
+        }
+        write_atomic(&path, &serde_json::to_vec(document).map_err(|_| "storage")?)?;
+    }
+    write_atomic(&current, slot.as_bytes())?;
+    if let Some(prev) = old {
+        for name in names {
+            let path = root.join(prev).join(name);
+            if !synced(&path) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    fn fixture() -> (Catalog, Value) {
+        let mut catalog = Catalog::default();
+        catalog.aliases.insert(800101, 800100);
+        catalog.servants.insert(
+            800100,
+            serde_json::from_value(
+                json!({"id":"800100","name":"测试","class":"shielder","rarity":4}),
+            )
+            .unwrap(),
+        );
+        let data = json!({"response":[{"nid":"login","resCode":0}],"cache":{"replaced":{
+            "userGame":[{"friendCode":"123456789012","secret":"NEVER_WRITE"}],
+            "userSvt":[{"id":"31","svtId":"800101","lv":100,"exceedCount":4,"treasureDeviceLv1":3,"tdLv":1,"skillLv1":9},
+            {"id":32,"svtId":800100,"lv":120,"tdLv":5},{"id":33,"svtId":800100,"status":4}],
+            "userSvtCollection":[{"svtId":800100,"friendshipRank":5,"friendshipExceedCount":0}],
+            "userSvtGrand":[{"userSvtId":31}],
+            "userItem":[{"itemId":"6503","num":128}]
+        }}});
+        (catalog, data)
+    }
+    #[test]
+    fn encodings_and_projection() {
+        let (catalog, doc) = fixture();
+        let raw = doc.to_string();
+        let b64 = STANDARD.encode(&raw);
+        for text in [
+            raw.clone(),
+            format!("HEADER\n{raw}\nEND"),
+            b64.clone(),
+            urlencoding::encode(&raw).into_owned(),
+            urlencoding::encode(&serde_json::to_string_pretty(&doc).unwrap()).replace("%20", "+"),
+            urlencoding::encode(&b64).into_owned(),
+            format!("toplogin={b64}&other=1"),
+        ] {
+            let snapshot = project(text.as_bytes(), &catalog).unwrap();
+            let row = &snapshot["servants"][0];
+            assert_eq!(row["class"], "shielder");
+            assert_eq!(row["copies"], 2);
+            assert_eq!(row["level"], 100);
+            assert_eq!(row["np"], 3);
+            assert_eq!(row["skills"], json!([9, null, null]));
+            assert_eq!(row["grail_count"], 4);
+            assert_eq!(row["is_grand"], true);
+            assert_eq!(snapshot["items"][0]["count"], 128);
+            assert_eq!(
+                inventory(&snapshot)["servants"],
+                json!([{"id":800100,"bond_level":5,"bond_limit":5}])
+            );
+            assert!(
+                !snapshot.to_string().contains("NEVER_WRITE")
+                    && !snapshot.to_string().contains("123456789012")
+            );
+        }
+    }
+    #[test]
+    fn grand_alias_and_np_fallback() {
+        let (catalog, mut doc) = fixture();
+        doc["cache"]["replaced"]["userSvtGrand"] = json!([{"svtId":800101}]);
+        let row = &project(doc.to_string().as_bytes(), &catalog).unwrap()["servants"][0];
+        assert_eq!(row["level"], 120);
+        assert_eq!(row["np"], 5);
+        assert_eq!(row["is_grand"], true);
+    }
+    #[test]
+    fn reject_invalid_or_wrong_region() {
+        let (catalog, mut doc) = fixture();
+        for text in ["", "garbage", "{}", "%7B", "e30="] {
+            assert!(project(text.as_bytes(), &catalog).is_err());
+        }
+        doc["cache"]["replaced"]["userGame"][0]["friendCode"] = json!("123456789");
+        assert_eq!(project(doc.to_string().as_bytes(), &catalog), Err("region"));
+        doc["cache"]["replaced"]["userGame"] = json!([]);
+        doc["cache"]["replaced"]["userSvt"][1]["id"] = json!(31);
+        assert_eq!(
+            project(doc.to_string().as_bytes(), &catalog),
+            Err("invalid")
+        );
+    }
+    #[test]
+    fn slot_commit_and_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap().join("CN");
+        let (catalog, doc) = fixture();
+        let data = project(doc.to_string().as_bytes(), &catalog).unwrap();
+        publish(&root, &data).unwrap();
+        assert_eq!(fs::read(root.join("current")).unwrap(), b"a");
+        fs::create_dir_all(root.join("b/account_snapshot.json")).unwrap();
+        assert!(publish(&root, &data).is_err());
+        assert_eq!(fs::read(root.join("current")).unwrap(), b"a");
+        fs::remove_dir(root.join("b/account_snapshot.json")).unwrap();
+        publish(&root, &data).unwrap();
+        assert_eq!(fs::read(root.join("current")).unwrap(), b"b");
+        let saved: Value =
+            serde_json::from_slice(&fs::read(root.join("b/player_servants.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved, inventory(&data));
+        fs::create_dir(root.join(".stfolder")).unwrap();
+        assert!(publish(&root, &data).is_err());
+    }
+    #[test]
+    fn synthetic_catalog_replay() {
+        let Some(path) = std::env::var_os("ASTERLOOP_TEST_AGENT") else {
+            return;
+        };
+        let start = std::time::Instant::now();
+        let catalog = Catalog::load(Path::new(&path)).unwrap();
+        let load = start.elapsed();
+        let (_, mut doc) = fixture();
+        let mut ids: Vec<_> = catalog
+            .servants
+            .keys()
+            .copied()
+            .filter(|&id| catalog.canonical(id) == id)
+            .collect();
+        ids.sort_unstable();
+        let rows: Vec<_> = ids
+            .into_iter()
+            .take(300)
+            .enumerate()
+            .map(|(i, id)| {
+                json!({"id":i+1,"svtId":id,"lv":90,"treasureDeviceLv1":5,"exceedCount":1,
+                  "skillLv1":10,"skillLv2":10,"skillLv3":10})
+            })
+            .collect();
+        doc["cache"]["replaced"]["userSvt"] = json!(rows);
+        let raw = doc.to_string();
+        let start = std::time::Instant::now();
+        let data = project(raw.as_bytes(), &catalog).unwrap();
+        eprintln!(
+            "catalog={load:?}, 300 cards={} bytes, parse={:?}",
+            raw.len(),
+            start.elapsed()
+        );
+        assert_eq!(data["servants"].as_array().unwrap().len(), 300);
+    }
 }
