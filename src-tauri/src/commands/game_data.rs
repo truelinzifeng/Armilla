@@ -1190,14 +1190,7 @@ pub fn resolve_maafgo_asset_with_source(
         return None;
     }
     let remote_url = lookup_remote_image_url(&region_dir, reg, kind, &key)?;
-    let client = if kind == "item" {
-        reqwest::blocking::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(10))
-            .build().ok()?
-    } else {
-        build_http_client(10).ok()?
-    };
+    let client = image_client()?;
     let resp = client.get(&remote_url).send().ok()?;
     if !resp.status().is_success() {
         return None;
@@ -1223,17 +1216,24 @@ pub async fn refresh_game_data(
         .map_err(|e| format!("刷新游戏资料任务异常: {e}"))?
 }
 
+fn image_client() -> Option<&'static reqwest::blocking::Client> {
+    use std::sync::OnceLock;
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() { return Some(client); }
+    let client = reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        .build().ok()?;
+    Some(CLIENT.get_or_init(|| client))
+}
+
 fn face_fetch(url: &str, max: usize) -> Result<Vec<u8>, u16> {
     use std::io::Read;
     if is_offline_forced() {
         return Err(0);
     }
-    let response = reqwest::blocking::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
-        .and_then(|c| c.get(url).send())
-        .map_err(|_| 0u16)?;
+    let response = image_client().ok_or(0u16)?.get(url).send().map_err(|_| 0u16)?;
     if !response.status().is_success() {
         return Err(response.status().as_u16());
     }

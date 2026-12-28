@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     fs,
-    io::Write,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -243,6 +243,49 @@ fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
         .ok_or("empty")
 }
 
+fn snapshot(app: &AppHandle, region: &str) -> Result<Value, &'static str> {
+    let root = app
+        .path()
+        .local_data_dir()
+        .map_err(|_| "storage")?
+        .join("Asterloop/accounts")
+        .join(region);
+    let read = |path: PathBuf| match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err("storage"),
+    };
+    if synced(&root) {
+        return Err("storage");
+    }
+    let current = root.join("current");
+    if synced(&current) {
+        return Err("storage");
+    }
+    let Some(pointer) = read(current)? else {
+        return Ok(Value::Null);
+    };
+    let slot = std::str::from_utf8(&pointer).map_err(|_| "storage")?.trim();
+    if !matches!(slot, "a" | "b") {
+        return Err("storage");
+    }
+    let path = root.join(slot).join("account_snapshot.json");
+    if synced(&path) {
+        return Err("storage");
+    }
+    let Some(bytes) = read(path)? else {
+        return Ok(Value::Null);
+    };
+    let data: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid")?;
+    if data["region"].as_str() != Some(region)
+        || !data["servants"].is_array()
+        || !data["items"].is_array()
+    {
+        return Err("invalid");
+    }
+    Ok(data)
+}
+
 #[tauri::command]
 pub async fn account_library(
     window: Window,
@@ -256,6 +299,9 @@ pub async fn account_library(
         return Err("region");
     }
     tokio::task::spawn_blocking(move || {
+        if path.is_none() && !newest && raw_text.is_none() {
+            return snapshot(&app, &region);
+        }
         if let Some(text) = &raw_text {
             if newest
                 || path.is_some()
@@ -295,20 +341,49 @@ pub async fn account_library(
         if let Some(text) = raw_text {
             request["rawText"] = Value::String(text);
         }
-        child
-            .stdin
-            .take()
-            .ok_or("runtime")?
-            .write_all(request.to_string().as_bytes())
-            .map_err(|_| "runtime")?;
-        let output = child.wait_with_output().map_err(|_| "runtime")?;
-        if output.status.code() == Some(2) {
+        // Drain both pipes concurrently. Neither a blocked write nor a full stdout
+        // pipe can prevent the supervisor from enforcing the deadline.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+        let stdin = child.stdin.take().ok_or("runtime")?;
+        let mut stdout = child.stdout.take().ok_or("runtime")?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = serde_json::to_writer(stdin, &request);
+        });
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = tx.send(stdout.read_to_end(&mut bytes).map(|_| bytes));
+        });
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(40))
+                }
+                result => {
+                    let _ = child.kill();
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                    return Err(if result.is_err() {
+                        "runtime"
+                    } else {
+                        "timeout"
+                    });
+                }
+            }
+        };
+        if status.code() == Some(2) {
             return Err("region");
         }
-        if !output.status.success() {
+        if !status.success() {
             return Err("invalid");
         }
-        serde_json::from_slice(&output.stdout).map_err(|_| "invalid")
+        let bytes = rx
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .map_err(|_| "timeout")?
+            .map_err(|_| "runtime")?;
+        serde_json::from_slice(&bytes).map_err(|_| "invalid")
     })
     .await
     .map_err(|_| "runtime")?

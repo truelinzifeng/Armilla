@@ -364,14 +364,61 @@ export interface FaceOption {
   url: string;
 }
 
+let activeImages = 0;
+const waitingImages: Array<() => void> = [];
+async function imageJob<T>(load: () => Promise<T>): Promise<T> {
+  if (activeImages >= 6) await new Promise<void>((resolve) => waitingImages.push(resolve));
+  else activeImages++;
+  try {
+    return await load();
+  } finally {
+    const next = waitingImages.shift();
+    if (next) next();
+    else activeImages--;
+  }
+}
 export function servantFaceOptions(svtId: number, region: GameDataRegion) {
-  return invoke<FaceOption[] | null>('get_servant_face_options', { svtId, region });
+  return imageJob(() => invoke<FaceOption[] | null>('get_servant_face_options', { svtId, region }));
+}
+const progressListeners = new Set<() => void>();
+const progress = { CN: { done: 0, total: 0 }, JP: { done: 0, total: 0 } };
+export function subscribeFaces(fn: () => void) {
+  progressListeners.add(fn);
+  return () => {
+    progressListeners.delete(fn);
+  };
+}
+export function faceProgress(region: GameDataRegion) {
+  return progress[region];
+}
+function countFace(region: GameDataRegion, field: 'done' | 'total') {
+  const prev = progress[region];
+  progress[region] = { ...prev, [field]: prev[field] + 1 };
+  progressListeners.forEach((fn) => fn());
 }
 
 export function accountFace(svtId: number, region: GameDataRegion, url?: string) {
-  return url
-    ? invoke<string | null>('get_maafgo_face_url_data', { url, region })
-    : invoke<string | null>('get_servant_final_face_data_url', { svtId, region });
+  const key = region + ':face:' + (url || svtId);
+  const cached = tauriAssetSuccessCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const pending = tauriAssetInFlight.get(key);
+  if (pending) return pending;
+  const request = imageJob(() =>
+    url
+      ? invoke<string | null>('get_maafgo_face_url_data', { url, region })
+      : invoke<string | null>('get_servant_final_face_data_url', { svtId, region }),
+  )
+    .then((data) => {
+      if (data && tauriAssetInFlight.get(key) === request) tauriAssetSuccessCache.set(key, data);
+      return data;
+    })
+    .finally(() => {
+      if (tauriAssetInFlight.get(key) === request) tauriAssetInFlight.delete(key);
+      if (!url) countFace(region, 'done');
+    });
+  tauriAssetInFlight.set(key, request);
+  if (!url) countFace(region, 'total');
+  return request;
 }
 
 export function resolveGameDataRegion(resourceName?: string | null): GameDataRegion {
@@ -1725,14 +1772,16 @@ export async function resolveMaafgoAssetUrl(
   }
   let inflight = tauriAssetInFlight.get(key);
   if (!inflight) {
-    inflight = invoke<string | null>('get_maafgo_asset_data_url', {
-      kind,
-      id: String(id),
-      localOnly,
-      region,
-    })
+    const load = () =>
+      invoke<string | null>('get_maafgo_asset_data_url', {
+        kind,
+        id: String(id),
+        localOnly,
+        region,
+      });
+    inflight = (localOnly ? load() : imageJob(load))
       .then((url) => {
-        if (url) {
+        if (url && tauriAssetInFlight.get(key) === inflight) {
           tauriAssetSuccessCache.set(key, url);
           return url;
         }
@@ -1740,7 +1789,7 @@ export async function resolveMaafgoAssetUrl(
       })
       .catch(() => null)
       .finally(() => {
-        tauriAssetInFlight.delete(key);
+        if (tauriAssetInFlight.get(key) === inflight) tauriAssetInFlight.delete(key);
       });
     tauriAssetInFlight.set(key, inflight);
   }

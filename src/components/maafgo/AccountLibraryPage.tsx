@@ -18,6 +18,8 @@ import { isTauri } from '@/utils/paths';
 import { accountTools, useAccountLibrary, type AccountTools } from '@/services/accountLibrary';
 import {
   accountFace,
+  subscribeFaces,
+  faceProgress,
   servantFaceOptions,
   type FaceOption,
   ensureBackgroundGameDataRefresh,
@@ -52,7 +54,8 @@ export function AccountLibraryPage() {
 
 function Library({ region }: { region: GameDataRegion }) {
   const { t } = useTranslation();
-  const { snapshot, importFile, importClipboard, loading, failed } = useAccountLibrary(region);
+  const { snapshot, importFile, importClipboard, loading, stage, error } =
+    useAccountLibrary(region);
   const [tools, setTools] = useState<AccountTools | null>(null);
   const [settings, setSettings] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -100,7 +103,6 @@ function Library({ region }: { region: GameDataRegion }) {
       try {
         if (action === 'clipboard') {
           await importClipboard();
-          setMessage(t('account.success'));
         } else if (action === 'file' || action === 'latest') {
           const file =
             action === 'file'
@@ -108,7 +110,6 @@ function Library({ region }: { region: GameDataRegion }) {
               : undefined;
           if (action === 'file' && !file) return;
           await importFile(file ?? undefined);
-          setMessage(t('account.success'));
         } else {
           setTools(await accountTools(action));
           if (action === 'launch') setMessage(t('account.started'));
@@ -151,6 +152,27 @@ function Library({ region }: { region: GameDataRegion }) {
     };
   }, [desktop, perform, t]);
 
+  const [menu, setMenu] = useState(false);
+  const menuBox = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    function outside(e: PointerEvent) {
+      if (!menuBox.current?.contains(e.target as Node)) setMenu(false);
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setMenu(false);
+        trigger.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [menu]);
   const disabled = busy || loading || !desktop;
   return (
     <FeaturePageShell
@@ -186,19 +208,46 @@ function Library({ region }: { region: GameDataRegion }) {
                 <ClipboardPaste size={16} />
                 {t('account.clipboard')}
               </button>
-              <button className="mg-btn" disabled={disabled} onClick={() => void perform('file')}>
-                <FileUp size={16} />
-                {t('account.import')}
-              </button>
-              <button
-                className="mg-btn"
-                disabled={disabled}
-                title={tools?.directory ?? undefined}
-                onClick={() => (tools?.directory ? void perform('latest') : setSettings(true))}
-              >
-                <FolderOpen size={16} />
-                {t('account.latest')}
-              </button>
+              <div className="relative" ref={menuBox}>
+                <button
+                  ref={trigger}
+                  className="mg-btn"
+                  disabled={disabled}
+                  aria-expanded={menu}
+                  onClick={() => setMenu(!menu)}
+                >
+                  <FileUp size={16} />
+                  {t('account.import')} ▾
+                </button>
+                {menu && (
+                  <div className="absolute left-0 top-full mt-1 z-50 rounded-md border border-border bg-bg-primary shadow-lg p-1 w-48 text-[13px]">
+                    <button
+                      className="flex gap-2 items-center w-full hover:bg-bg-hover rounded p-2"
+                      disabled={disabled}
+                      onClick={() => {
+                        setMenu(false);
+                        void perform('file');
+                      }}
+                    >
+                      <FileUp size={15} />
+                      {t('account.pickFile')}
+                    </button>
+                    <button
+                      className="flex gap-2 items-center w-full hover:bg-bg-hover rounded p-2"
+                      disabled={disabled}
+                      title={tools?.directory ?? undefined}
+                      onClick={() => {
+                        setMenu(false);
+                        if (tools?.directory) void perform('latest');
+                        else setSettings(true);
+                      }}
+                    >
+                      <FolderOpen size={15} />
+                      {t('account.latest')}
+                    </button>
+                  </div>
+                )}
+              </div>
               <button
                 className="mg-btn"
                 disabled={disabled}
@@ -264,11 +313,22 @@ function Library({ region }: { region: GameDataRegion }) {
                 )}
               </div>
             )}
-            {(busy || message || failed) && (
-              <p role="status" className="text-[13px] text-text-secondary">
-                {busy ? t('account.busy') : message || t('account.readError')}
-              </p>
+            {loading ? (
+              <div role="status" className="text-xs text-text-secondary">
+                {t('account.' + (stage || 'busy'))} · {t('account.background')}
+                <progress
+                  className="block w-full h-1.5 mt-2 accent-accent"
+                  aria-label={t('account.busy')}
+                />
+              </div>
+            ) : (
+              (busy || message || error || stage) && (
+                <p role="status" className="text-[13px] text-text-secondary">
+                  {busy ? t('account.busy') : message || t('account.' + (error || stage))}
+                </p>
+              )
             )}
+            <FaceMeter region={region} />
           </section>
           {snapshot && (
             <Overview
@@ -692,6 +752,27 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   );
 }
 
+function FaceMeter({ region }: { region: GameDataRegion }) {
+  const { t } = useTranslation();
+  const { done, total } = useSyncExternalStore(subscribeFaces, () => faceProgress(region));
+  if (done >= total) return null;
+  return (
+    <div className="text-xs text-text-secondary tabular-nums">
+      <div className="flex justify-between">
+        <span>{t('account.faces')}</span>
+        <span>
+          {done} / {total} · {Math.floor((done * 100) / total)}%
+        </span>
+      </div>
+      <progress
+        className="block w-full h-1.5 mt-1 accent-accent"
+        aria-label={t('account.faces')}
+        value={done}
+        max={total}
+      />
+    </div>
+  );
+}
 function ItemIcon({
   id,
   label,
@@ -703,25 +784,36 @@ function ItemIcon({
   label: string;
   region: GameDataRegion;
 }) {
+  const anchor = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    void resolveMaafgoAssetUrl('item', id, region, undefined, false)
-      .then((url) => {
-        if (alive) setSrc(url);
-      })
-      .catch(() => {
-        if (alive) setSrc(null);
-      });
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || !alive) return;
+      observer.disconnect();
+      void resolveMaafgoAssetUrl('item', id, region, undefined, false)
+        .then((url) => {
+          if (alive) setSrc(url);
+        })
+        .catch(() => {
+          if (alive) setSrc(null);
+        });
+    });
+    observer.observe(anchor.current!);
     return () => {
       alive = false;
+      observer.disconnect();
     };
   }, [id, region, revision]);
-  return src ? (
-    <img src={src} alt="" width={36} height={36} loading="lazy" onError={() => setSrc(null)} />
-  ) : (
-    <span title={label} className="grid place-items-center size-9 text-text-muted">
-      <Package size={20} />
+  return (
+    <span ref={anchor} className="block size-9 shrink-0">
+      {src ? (
+        <img src={src} alt="" width={36} height={36} onError={() => setSrc(null)} />
+      ) : (
+        <span title={label} className="grid place-items-center size-9 text-text-muted">
+          <Package size={20} />
+        </span>
+      )}
     </span>
   );
 }
