@@ -1037,6 +1037,16 @@ fn find_local_bundled_asset(exe_dir: &Path, kind: &str, id: &str, region: &str) 
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     match kind {
+        "item" => {
+            let apple = match id {
+                "100" => "gold",
+                "101" => "silver",
+                "102" => "copper",
+                "104" => "blue",
+                _ => return None,
+            };
+            return find_local_bundled_asset(exe_dir, "apple", apple, region);
+        }
         "apple" => {
             let file = match id {
                 "gold" => "apple_gold.png",
@@ -1175,12 +1185,19 @@ pub fn resolve_maafgo_asset_with_source(
         }
     }
 
-    // 账号库不得根据持有情况联网补图。
+    // 从者持有情况只查本地，素材按区服索引补图。
     if local_only || is_offline_forced() {
         return None;
     }
     let remote_url = lookup_remote_image_url(&region_dir, reg, kind, &key)?;
-    let client = build_http_client(10).ok()?;
+    let client = if kind == "item" {
+        reqwest::blocking::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build().ok()?
+    } else {
+        build_http_client(10).ok()?
+    };
     let resp = client.get(&remote_url).send().ok()?;
     if !resp.status().is_success() {
         return None;
@@ -1191,13 +1208,7 @@ pub fn resolve_maafgo_asset_with_source(
     }
     let mime = detect_image_mime(&bytes)?;
     let _ = atomic_write_bytes(&img_path, &bytes);
-    log::info!(
-        "[game_data] 已按需补图并缓存: region={} kind={} id={} bytes={}",
-        reg,
-        kind,
-        numeric_id,
-        bytes.len()
-    );
+
     Some((bytes, mime, "online_backfill"))
 }
 

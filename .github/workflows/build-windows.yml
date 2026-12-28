@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Portable package version label (e.g. v1.5.3)"
+        description: "Portable package version label (e.g. v1.5.4)"
         required: false
-        default: "v1.5.3"
+        default: "v1.5.4"
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           } elseif ("${{ github.event.inputs.release_version }}" -ne "") {
             $tag = "${{ github.event.inputs.release_version }}"
           } else {
-            $tag = "v1.5.3"
+            $tag = "v1.5.4"
           }
           echo "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Resolved Asterloop release label: $tag"

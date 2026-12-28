@@ -185,19 +185,47 @@ fn capture(path: &Path) -> bool {
         && path.is_file()
 }
 
-fn latest(app: &AppHandle) -> Result<PathBuf, &'static str> {
+const CAPTURE_LIMIT: u64 = 64 * 1024 * 1024;
+
+fn latest(app: &AppHandle, region: &str) -> Result<PathBuf, &'static str> {
     let dir = defaults(app, read_tools(app)?)?
         .directory
         .ok_or("directory")?;
     if !local(&dir) || synced(&dir) {
         return Err("directory");
     }
-    fs::read_dir(dir)
-        .map_err(|_| "directory")?
+    let mut folders = vec![dir.clone()];
+    if region == "CN" {
+        let children = fs::read_dir(&dir)
+            .map_err(|_| "directory")?
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_dir()))
+            .map(|entry| entry.path());
+        for base in std::iter::once(dir).chain(children) {
+            if synced(&base) {
+                continue;
+            }
+            let results = base.join("results");
+            if synced(&results) || !results.is_dir() {
+                continue;
+            }
+            let cn = results.join("CN");
+            if !synced(&cn) && cn.is_dir() {
+                folders.push(cn);
+            }
+        }
+    }
+    folders
+        .into_iter()
+        .filter_map(|folder| fs::read_dir(folder).ok())
+        .flatten()
         .flatten()
         .filter_map(|f| {
             let path = f.path();
-            if !capture(&path) {
+            if !capture(&path)
+                || synced(&path)
+                || !(1..=CAPTURE_LIMIT).contains(&f.metadata().ok()?.len())
+            {
                 return None;
             }
             Some((f.metadata().ok()?.modified().ok()?, path))
@@ -214,12 +242,26 @@ pub async fn account_library(
     region: String,
     path: Option<PathBuf>,
     newest: bool,
+    raw_text: Option<String>,
 ) -> Result<Value, &'static str> {
     if window.label() != "main" || !matches!(region.as_str(), "CN" | "JP") {
         return Err("region");
     }
     tokio::task::spawn_blocking(move || {
-        let path = if newest { Some(latest(&app)?) } else { path };
+        if let Some(text) = &raw_text {
+            if newest
+                || path.is_some()
+                || text.len() > CAPTURE_LIMIT as usize
+                || text.trim().is_empty()
+            {
+                return Err("invalid");
+            }
+        }
+        let path = if newest {
+            Some(latest(&app, &region)?)
+        } else {
+            path
+        };
         if path.as_ref().is_some_and(|p| !capture(p)) {
             return Err("file");
         }
@@ -241,7 +283,10 @@ pub async fn account_library(
             command.creation_flags(0x08000000);
         }
         let mut child = command.spawn().map_err(|_| "runtime")?;
-        let request = json!({ "region": region, "path": path });
+        let mut request = json!({ "region": region, "path": path });
+        if let Some(text) = raw_text {
+            request["rawText"] = Value::String(text);
+        }
         child
             .stdin
             .take()

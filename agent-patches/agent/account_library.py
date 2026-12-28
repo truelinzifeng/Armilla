@@ -151,6 +151,16 @@ def save(snapshot):
 
 def run(request):
     region = request["region"]
+    if "rawText" in request:
+        text = request["rawText"]
+        if not isinstance(text, str) or not text.strip() or request.get("path"):
+            raise ValueError("invalid")
+        raw = text.encode("utf-8")
+        if len(raw) > 64 * 1024 * 1024:
+            raise ValueError("invalid")
+        snapshot = project(raw, region)
+        save(snapshot)
+        return snapshot
     if not request.get("path"):
         return read_private(region)
     from battle_editor.capture_inventory import MAX_CAPTURE_BYTES

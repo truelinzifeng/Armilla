@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, FileUp, FolderOpen, Play, Settings2 } from 'lucide-react';
+import { ClipboardPaste, Package, FileUp, FolderOpen, Play, Settings2 } from 'lucide-react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
+
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { accountTools, useAccountLibrary, type AccountTools } from '@/services/accountLibrary';
@@ -15,7 +15,7 @@ import {
   type BattleDisplayCatalog,
 } from '@/services/maafgoFarmingService';
 import { compareBond, materialInfo, type AccountSnapshot } from '@/utils/accountLibrary';
-import { materialGroups } from '@/utils/accountMaterials';
+import { materialGroups, materials } from '@/utils/accountMaterials';
 import { FeaturePageShell } from './FeaturePageShell';
 import {
   ServantFace,
@@ -37,13 +37,14 @@ export function AccountLibraryPage() {
 
 function Library({ region }: { region: GameDataRegion }) {
   const { t } = useTranslation();
-  const { snapshot, importFile, loading, failed } = useAccountLibrary(region);
+  const { snapshot, importFile, importClipboard, loading, failed } = useAccountLibrary(region);
   const [tools, setTools] = useState<AccountTools | null>(null);
   const [settings, setSettings] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [view, setView] = useState<'servants' | 'items'>('servants');
+  const [bond, setBond] = useState('');
   const running = useRef(false);
   const desktop = isTauri();
 
@@ -60,7 +61,7 @@ function Library({ region }: { region: GameDataRegion }) {
 
   const perform = useCallback(
     async (
-      action: 'file' | 'latest' | 'launch' | 'script' | 'directory' | 'clear',
+      action: 'clipboard' | 'file' | 'latest' | 'launch' | 'script' | 'directory' | 'clear',
       path?: string,
     ) => {
       if (running.current || loading) return;
@@ -68,7 +69,10 @@ function Library({ region }: { region: GameDataRegion }) {
       setBusy(true);
       setMessage('');
       try {
-        if (action === 'file' || action === 'latest') {
+        if (action === 'clipboard') {
+          await importClipboard();
+          setMessage(t('account.success'));
+        } else if (action === 'file' || action === 'latest') {
           const file =
             action === 'file'
               ? (path ?? (await open({ multiple: false, directory: false })))
@@ -81,6 +85,10 @@ function Library({ region }: { region: GameDataRegion }) {
           if (action === 'launch') setMessage(t('account.started'));
         }
       } catch (error) {
+        if (error === 'clipboardEmpty' || error === 'clipboardDenied' || error === 'tooLarge') {
+          setMessage(t('account.' + error));
+          return;
+        }
         const key =
           error === 'region'
             ? 'wrongRegion'
@@ -88,7 +96,7 @@ function Library({ region }: { region: GameDataRegion }) {
               ? 'badDirectory'
               : error === 'empty'
                 ? 'emptyDirectory'
-                : action === 'file' || action === 'latest'
+                : action === 'clipboard' || action === 'file' || action === 'latest'
                   ? 'invalid'
                   : 'toolError';
         setMessage(t('account.' + key));
@@ -97,7 +105,7 @@ function Library({ region }: { region: GameDataRegion }) {
         setBusy(false);
       }
     },
-    [loading, importFile, t],
+    [loading, importFile, importClipboard, t],
   );
 
   useEffect(() => {
@@ -144,19 +152,14 @@ function Library({ region }: { region: GameDataRegion }) {
               <button
                 className="mg-btn mg-btn--primary"
                 disabled={disabled}
-                onClick={() => void perform('file')}
+                onClick={() => void perform('clipboard')}
               >
+                <ClipboardPaste size={16} />
+                {t('account.clipboard')}
+              </button>
+              <button className="mg-btn" disabled={disabled} onClick={() => void perform('file')}>
                 <FileUp size={16} />
                 {t('account.import')}
-              </button>
-              <button
-                className="mg-btn"
-                disabled={disabled}
-                title={tools?.script ?? undefined}
-                onClick={() => (tools?.script ? void perform('launch') : setSettings(true))}
-              >
-                <Play size={15} />
-                {t('account.launch')}
               </button>
               <button
                 className="mg-btn"
@@ -168,6 +171,15 @@ function Library({ region }: { region: GameDataRegion }) {
                 {t('account.latest')}
               </button>
               <button
+                className="mg-btn"
+                disabled={disabled}
+                title={tools?.script ?? undefined}
+                onClick={() => (tools?.script ? void perform('launch') : setSettings(true))}
+              >
+                <Play size={15} />
+                {t('account.launch')}
+              </button>
+              <button
                 className="mg-btn mg-btn--ghost"
                 disabled={disabled}
                 aria-expanded={settings}
@@ -176,22 +188,16 @@ function Library({ region }: { region: GameDataRegion }) {
                 <Settings2 size={16} />
                 {t('account.tools')}
               </button>
-              <button
-                className="mg-btn mg-btn--ghost ml-auto"
-                disabled={!desktop}
-                onClick={() =>
-                  void openUrl('https://chaldea.center/').catch(() =>
-                    setMessage(t('account.openError')),
-                  )
-                }
-              >
-                {t('account.external')}
-                <ExternalLink size={15} />
-              </button>
             </div>
             {settings && (
               <div className="border-t border-border pt-2 text-[13px] text-text-secondary space-y-2">
-                <p>{t('account.guide')}</p>
+                <strong>{t('account.guide')}</strong>
+                <ol className="list-decimal pl-5 space-y-1">
+                  {['step1', 'step2', 'step3'].map((k) => (
+                    <li key={k}>{t('account.' + k)}</li>
+                  ))}
+                </ol>
+                <p>{t('account.privacy')}</p>
                 {(['script', 'directory'] as const).map((key) => (
                   <div key={key} className="flex items-center gap-2">
                     <button
@@ -223,6 +229,17 @@ function Library({ region }: { region: GameDataRegion }) {
               </p>
             )}
           </section>
+          {snapshot && (
+            <Overview
+              data={snapshot}
+              catalog={catalog}
+              bond={bond}
+              choose={(key) => {
+                setView('servants');
+                setBond(bond === key && view === 'servants' ? '' : key);
+              }}
+            />
+          )}
           {snapshot ? (
             <section className="mg-card p-3">
               <div className="mg-seg mb-3">
@@ -239,7 +256,7 @@ function Library({ region }: { region: GameDataRegion }) {
                 ))}
               </div>
               {view === 'servants' ? (
-                <Servants data={snapshot} catalog={catalog} />
+                <Servants bond={bond} data={snapshot} catalog={catalog} />
               ) : (
                 <Items data={snapshot} catalog={catalog} />
               )}
@@ -251,26 +268,6 @@ function Library({ region }: { region: GameDataRegion }) {
               <p className="mt-2 text-xs text-text-muted">{t('account.privacy')}</p>
             </section>
           )}
-          <details className="mg-card px-4 py-3 text-sm">
-            <summary className="cursor-pointer font-medium">{t('account.how')}</summary>
-            <ol className="my-3 pl-5 list-decimal space-y-2 text-text-secondary">
-              {['step1', 'step2', 'step3', 'step4'].map((key) => (
-                <li key={key}>{t('account.' + key)}</li>
-              ))}
-            </ol>
-            <button
-              className="mg-btn mg-btn--ghost mg-btn--sm"
-              disabled={!desktop}
-              onClick={() =>
-                void openUrl(
-                  'https://docs.chaldea.center/zh/guide/import_https/mitmproxy_mumu12',
-                ).catch(() => setMessage(t('account.openError')))
-              }
-            >
-              <ExternalLink size={14} />
-              {t('account.docs')}
-            </button>
-          </details>
         </div>
       }
     />
@@ -282,13 +279,92 @@ interface ViewProps {
   catalog: BattleDisplayCatalog | null;
 }
 
-function Servants({ data, catalog }: ViewProps) {
+const buckets = ['maxBond', 'highBond', 'nineBond', 'otherBond'] as const;
+function groupOf(n: number | null) {
+  return n === 15
+    ? 'maxBond'
+    : n != null && n >= 10
+      ? 'highBond'
+      : n === 9
+        ? 'nineBond'
+        : 'otherBond';
+}
+const colors = {
+  maxBond: 'text-amber-700 dark:text-amber-300',
+  highBond: 'text-accent',
+  nineBond: 'text-emerald-700 dark:text-emerald-300',
+  otherBond: 'text-text-secondary',
+};
+function Overview({
+  data,
+  catalog,
+  bond,
+  choose,
+}: ViewProps & { bond: string; choose: (key: string) => void }) {
+  const { t } = useTranslation();
+  const counts = new Map(data.items.map((i) => [i.id, i.count]));
+  const tea = data.items.filter(
+    ({ id }) =>
+      materials[id]?.[0] === '占星茶壶' ||
+      /占星茶壶|星見のティーポット/.test(catalog?.items?.[id]?.name ?? ''),
+  );
+  const teaId = tea[0]?.id ?? 94065901;
+  return (
+    <section className="mg-card p-3 space-y-3">
+      <div className="grid grid-cols-4 xl:grid-cols-8 gap-2">
+        {[100, 101, 102, 104, teaId, 1000, 6999, 7999].map((id) => {
+          const label = id === teaId ? t('account.tea') : materials[id][0];
+          return (
+            <div
+              key={id}
+              className="flex items-center gap-1.5 rounded-md bg-bg-secondary px-1.5 py-2"
+            >
+              <ItemIcon id={id} label={label} region={data.region} />
+              <div className="min-w-0">
+                <div className="truncate text-xs text-text-secondary" title={label}>
+                  {label}
+                </div>
+                <strong className="tabular-nums text-base">
+                  {(id === teaId
+                    ? tea.reduce((n, x) => n + x.count, 0)
+                    : (counts.get(id) ?? 0)
+                  ).toLocaleString()}
+                </strong>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-2 items-center text-[13px]">
+        <span className="text-text-secondary mr-1">{t('account.distribution')}</span>
+        {buckets.map((key) => (
+          <button
+            key={key}
+            aria-pressed={key === bond}
+            className={
+              'rounded-full px-3 py-1 border cursor-pointer hover:bg-bg-hover ' +
+              (key === bond ? 'border-accent bg-bg-secondary ' : 'border-border ') +
+              colors[key]
+            }
+            onClick={() => choose(key)}
+          >
+            {t('account.' + key)}{' '}
+            <b className="ml-2 tabular-nums">
+              {data.servants.filter((s) => groupOf(s.bond_level) === key).length}
+            </b>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const [cls, setCls] = useState('');
   const [stars, setStars] = useState('');
   const [sort, setSort] = useState('bondDesc');
-  const [skills, setSkills] = useState(false);
+
   const classes = [...new Set(data.servants.map((s) => normalizeServantClassKey(s.class)))].filter(
     Boolean,
   );
@@ -297,6 +373,7 @@ function Servants({ data, catalog }: ViewProps) {
     return data.servants
       .filter((s) => {
         if (
+          (bond && groupOf(s.bond_level) !== bond) ||
           (cls && normalizeServantClassKey(s.class) !== cls) ||
           (stars && String(s.rarity) !== stars)
         )
@@ -317,7 +394,7 @@ function Servants({ data, catalog }: ViewProps) {
         if (sort === 'stars') return (b.rarity ?? -1) - (a.rarity ?? -1) || byNo;
         return compareBond(a, b, sort === 'bondAsc') || byNo;
       });
-  }, [data, catalog, search, cls, stars, sort]);
+  }, [data, catalog, search, cls, stars, sort, bond]);
 
   return (
     <>
@@ -367,30 +444,28 @@ function Servants({ data, catalog }: ViewProps) {
             </option>
           ))}
         </select>
-        <label className="text-[13px] flex items-center gap-1.5 px-1">
-          <input type="checkbox" checked={skills} onChange={(e) => setSkills(e.target.checked)} />
-          {t('account.skills')}
-        </label>
       </div>
-      <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,202px),1fr))]">
+      <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,216px),1fr))]">
         {rows.map((s) => (
           <article
             key={s.id}
             className="flex items-center gap-2.5 p-2 rounded-md border border-border bg-bg-secondary"
           >
-            <ServantFace id={s.id} name={s.name} region={data.region} size={54} localOnly />
+            <ServantFace id={s.id} name={s.name} region={data.region} size={60} localOnly />
             <div className="min-w-0 text-[12px] text-text-secondary tabular-nums leading-[18px]">
               <h3 className="truncate font-semibold text-[13px] text-text-primary" title={s.name}>
                 {catalog?.servants[s.id]?.name || s.name}
               </h3>
               <div>
-                Lv.{s.level ?? '—'} · {t('account.np')}
+                Lv.{s.level ?? '—'} · NP
                 {s.np ?? '—'}
               </div>
-              <div className="text-accent">
+              <div className={colors[groupOf(s.bond_level)]}>
                 {t('account.bond')} {s.bond_level ?? '—'}/{s.bond_limit ?? '—'}
               </div>
-              {skills && <div>{s.skills.map((n) => n ?? '—').join('/')}</div>}
+              <div>
+                {t('account.skills')} {s.skills.map((n) => n ?? '—').join('/')}
+              </div>
             </div>
           </article>
         ))}
@@ -406,9 +481,13 @@ function ItemIcon({ id, label, region }: { id: number; label: string; region: Ga
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    void resolveMaafgoAssetUrl('item', id, region, undefined, true).then((url) => {
-      if (alive) setSrc(url);
-    });
+    void resolveMaafgoAssetUrl('item', id, region, undefined, false)
+      .then((url) => {
+        if (alive) setSrc(url);
+      })
+      .catch(() => {
+        if (alive) setSrc(null);
+      });
     return () => {
       alive = false;
     };
@@ -416,16 +495,28 @@ function ItemIcon({ id, label, region }: { id: number; label: string; region: Ga
   return src ? (
     <img src={src} alt="" width={36} height={36} loading="lazy" onError={() => setSrc(null)} />
   ) : (
-    <span className="mg-badge shrink-0">{label.slice(0, 2)}</span>
+    <span title={label} className="grid place-items-center size-9 text-text-muted">
+      <Package size={20} />
+    </span>
   );
 }
 
 function Items({ data, catalog }: ViewProps) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState('standard');
   const keyword = search.trim().toLowerCase();
+  const sections = [
+    ['special'],
+    ['gold'],
+    ['silver'],
+    ['bronze'],
+    ['secret', 'magic', 'gem'],
+    ['piece'],
+    ['other'],
+  ];
   const rows = data.items
     .map((row) => ({ ...row, ...materialInfo(row.id, catalog?.items?.[row.id]?.name) }))
     .filter(
@@ -472,20 +563,50 @@ function Items({ data, catalog }: ViewProps) {
           <option value="quantity">{t('account.quantity')}</option>
         </select>
       </div>
-      <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">
-        {rows.map((r) => (
-          <article
-            key={r.id}
-            className="flex items-center gap-2 p-2 border border-border rounded-md text-[13px]"
-          >
-            <ItemIcon id={r.id} label={r.label} region={data.region} />
-            <span className="truncate" title={r.label}>
-              {r.label}
-            </span>
-            <strong className="ml-auto tabular-nums">×{r.count}</strong>
-          </article>
-        ))}
-      </div>
+      {(sort === 'quantity' ? [Array.from<string>(materialGroups)] : sections).map((groups) => {
+        const list = rows.filter((row) => groups.includes(row.group));
+        if (!list.length) return null;
+        const misc = groups[0] === 'other' && !keyword && !category;
+        const title = groups.map((k) => t('account.' + k)).join(' · ');
+        return (
+          <section key={groups[0]} className="mb-4">
+            {sort !== 'quantity' && (
+              <h3 className="text-[13px] font-semibold mb-2 flex gap-2 items-center">
+                {misc ? (
+                  <button
+                    className="mg-btn mg-btn--sm"
+                    aria-expanded={expanded}
+                    onClick={() => setExpanded(!expanded)}
+                  >
+                    {expanded ? '▾' : '▸'} {title}
+                  </button>
+                ) : (
+                  title
+                )}
+                <span className="text-text-muted font-normal">{list.length}</span>
+              </h3>
+            )}
+            {(!misc || expanded) && (
+              <div className="grid gap-1.5 grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+                {list.map((r) => (
+                  <article
+                    key={r.id}
+                    className="rounded-md border border-border bg-bg-secondary px-2 py-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <ItemIcon id={r.id} label={r.label} region={data.region} />
+                      <strong className="text-sm tabular-nums">{r.count.toLocaleString()}</strong>
+                    </div>
+                    <div title={r.label} className="truncate text-xs mt-1 text-text-secondary">
+                      {r.label}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
       {!rows.length && (
         <p className="text-center text-sm py-6 text-text-muted">{t('account.none')}</p>
       )}

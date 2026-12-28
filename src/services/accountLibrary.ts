@@ -49,7 +49,21 @@ export function useAccountLibrary(region: GameDataRegion, enabled = true) {
     },
     [region],
   );
+  const importClipboard = useCallback(async () => {
+    let rawText: string;
+    try {
+      rawText = await navigator.clipboard.readText();
+    } catch {
+      throw 'clipboardDenied';
+    }
+    if (!rawText.trim()) throw 'clipboardEmpty';
+    if (new TextEncoder().encode(rawText).length > 64 * 1024 * 1024) throw 'tooLarge';
+    const data = await invoke<AccountSnapshot>('account_library', { region, newest: false, rawText });
+    setSnapshot(data);
+    setFailed(false);
+  }, [region]);
   return {
+    importClipboard,
     snapshot: enabled && snapshot?.region === region ? snapshot : null,
     importFile,
     loading,
