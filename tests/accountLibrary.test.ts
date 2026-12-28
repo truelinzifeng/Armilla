@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  bondBucket,
+  bondBuckets,
+  portraitFrame,
   compareBond,
   matchesOwnership,
   materialInfo,
@@ -38,4 +41,28 @@ test('materials prefer installed names and classify offline', () => {
   assert.equal(materialInfo(7101).group, 'piece');
   assert.equal(materialInfo(1000).group, 'special');
   assert.equal(materialInfo(123456789).label, '#123456789');
+});
+
+test('bond segments partition the full snapshot, including unknown ranks', () => {
+  const levels = [15, 11, 12, 13, 14, 10, 9, 0, null];
+  const groups = bondBuckets.map((key) => levels.filter((n) => bondBucket(n) === key));
+  assert.deepEqual(groups, [[15], [11, 12, 13, 14], [10], [9, 0, null]]);
+  assert.equal(groups.flat().length, levels.length);
+});
+
+test('portrait frames promote only grailed low rarities and prioritize grand', () => {
+  const frame = (rarity: number, level: number, grail_count = 0, is_grand = false) =>
+    portraitFrame({ rarity, level, grail_count, is_grand });
+  assert.equal(frame(0, 65), 'plain');
+  for (const n of [1, 2]) {
+    assert.equal(frame(n, 69, 1), 'bronze');
+    assert.equal(frame(n, 70), 'bronze');
+    assert.equal(frame(n, 70, 1), 'silver');
+  }
+  assert.equal(frame(3, 79, 1), 'silver');
+  for (const n of [1, 2, 3]) assert.equal(frame(n, 80, 2), 'gold');
+  for (const n of [4, 5]) assert.equal(frame(n, 90), 'gold');
+  assert.equal(frame(5, 100), 'gilded');
+  assert.equal(frame(1, 120, 20), 'gilded');
+  assert.equal(frame(3, 120, 20, true), 'grand');
 });

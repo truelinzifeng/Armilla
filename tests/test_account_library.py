@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import quote_from_bytes
 
-runtime = Path(os.environ.get("MAAFGO_RUNTIME_DIR", Path.home() / "Documents/Syncthing/MaaFgo"))
+runtime = Path(os.environ.get("MAAFGO_RUNTIME_DIR", Path.home() / "Documents/Syncthing/AsterLoop"))
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "agent-patches/agent"), str(runtime / "agent")]
 import account_library as library
 
@@ -65,6 +65,15 @@ class AccountTests(unittest.TestCase):
         self.assertEqual((row["level"], row["np"], row["grail_count"], row["is_grand"]), (1, 5, 0, True))
         tables["userSvtGrand"] = [{"svtId": "800100"}]
         self.assertTrue(read()["is_grand"])
+
+    def test_private_reader_follows_concurrent_slot_switch(self):
+        root = self.root / "CN"
+        (root / "b").mkdir(parents=True)
+        (root / "b/player_servants.json").write_text('{"count": 2}', "utf-8")
+        (root / "current").write_bytes(b"b\r\n")
+        self.assertEqual(library._active(root), "b")
+        with patch.object(library, "_active", side_effect=["a", "b", "b"]):
+            self.assertEqual(library.read_private("CN", planner=True), {"count": 2})
 
     def test_bad_import_keeps_previous(self):
         original = library.project(self.raw, "CN")

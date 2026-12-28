@@ -1106,7 +1106,7 @@ export function OptionEditor({
         />
         {/* scan_select 类型的刷新按钮 */}
         {isScanSelect && (
-          <Tooltip content={t('common.refresh') || '刷新'}>
+          <Tooltip content={t('common.refresh')}>
             <button
               className={clsx(
                 'p-1.5 rounded-md transition-colors',
@@ -1365,9 +1365,10 @@ function OptionSelectDropdown({
         options.findIndex((opt) => opt.value === value),
       );
       setActiveIndex(index);
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         listboxRef.current?.focus();
       }, 0);
+      return () => clearTimeout(timer);
     }
   }, [open, disabled, options, value]);
 

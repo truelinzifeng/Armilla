@@ -135,9 +135,13 @@ type Listener = (snap: BugReportSnapshot) => void;
 let currentSnapshot: BugReportSnapshot = EMPTY_SNAPSHOT;
 const listeners = new Set<Listener>();
 let initialized = false;
+let snapshotRevision = 0;
+let pendingRead: Promise<BugReportSnapshot> | null = null;
 let lastWriteErrorToasted: string | null = null;
 
 function notifyListeners(next: BugReportSnapshot) {
+  snapshotRevision++;
+  pendingRead = null;
   currentSnapshot = next;
   for (const fn of listeners) {
     try {
@@ -161,12 +165,22 @@ export function getCachedBugReportSnapshot(): BugReportSnapshot {
   return currentSnapshot;
 }
 
-export async function fetchBugReportState(): Promise<BugReportSnapshot> {
+// Share concurrent reads and never replay a stale snapshot over a newer event or acknowledgement.
+export function fetchBugReportState(): Promise<BugReportSnapshot> {
+  if (pendingRead) return pendingRead;
+  const request = readBugReportState(snapshotRevision).finally(() => {
+    if (pendingRead === request) pendingRead = null;
+  });
+  pendingRead = request;
+  return request;
+}
+
+async function readBugReportState(revision: number): Promise<BugReportSnapshot> {
   try {
     const snap = isTauri()
       ? await invoke<BugReportSnapshot>('bug_report_get_state')
       : await apiGet<BugReportSnapshot>('/bug-report/state');
-    if (snap && Array.isArray(snap.incidents)) {
+    if (revision === snapshotRevision && snap && Array.isArray(snap.incidents)) {
       notifyListeners(snap);
       return snap;
     }

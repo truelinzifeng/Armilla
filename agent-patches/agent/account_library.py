@@ -36,7 +36,7 @@ def _active(root):
     pointer = root / "current"
     if not pointer.exists():
         return None
-    slot = pointer.read_text("ascii")
+    slot = pointer.read_text("ascii").strip()
     if slot not in ("a", "b"):
         raise ValueError("storage")
     return slot
@@ -49,11 +49,21 @@ def read_private(region, *, planner=False):
     if not root.is_dir():
         return None
     with inventory_lock(root):
-        slot = _active(root)
-        if not slot:
-            return None
         filename = "player_servants.json" if planner else "account_snapshot.json"
-        return json.loads((root / slot / filename).read_text("utf-8"))
+        # Rust publishes independently. A slot may disappear between reading
+        # current and opening the inventory, so retry once on a concurrent switch.
+        for attempt in range(2):
+            try:
+                slot = _active(root)
+                if not slot:
+                    return None
+                data = json.loads((root / slot / filename).read_text("utf-8"))
+                if slot == _active(root):
+                    return data
+            except (OSError, ValueError):
+                if attempt:
+                    raise
+        raise ValueError("storage")
 
 
 def _catalog():

@@ -15,6 +15,28 @@ export interface OwnedServant {
   skills: (number | null)[];
 }
 
+export const bondBuckets = ['maxBond', 'highBond', 'tenBond', 'otherBond'] as const;
+export type BondBucket = (typeof bondBuckets)[number];
+
+export function bondBucket(level: number | null): BondBucket {
+  if (level === 15) return 'maxBond';
+  if (level != null && level >= 11 && level <= 14) return 'highBond';
+  return level === 10 ? 'tenBond' : 'otherBond';
+}
+
+export function portraitFrame(
+  s: Pick<OwnedServant, 'rarity' | 'level' | 'grail_count' | 'is_grand'>,
+) {
+  const stars = s.rarity ?? 0;
+  const level = s.level ?? 0;
+  if (s.is_grand) return 'grand';
+  if (level >= 100) return 'gilded';
+  if (!stars) return 'plain';
+  if (stars >= 4 || (s.grail_count && level >= 80)) return 'gold';
+  if (stars === 3 || (s.grail_count && level >= 70)) return 'silver';
+  return 'bronze';
+}
+
 export interface AccountSnapshot {
   region: 'CN' | 'JP';
   importedAt: string;

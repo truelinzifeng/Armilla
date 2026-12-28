@@ -190,6 +190,8 @@ test('a failed initial WS handshake reloads a fresh snapshot on its first succes
     assert.equal(ws.hasConnectedBefore(), false);
     ws.connect();
     FakeSocket.sockets[1].open();
+    FakeSocket.sockets[0].dispatchEvent(new Event('close'));
+    assert.equal(ws.isConnected(), true, 'late close must not disconnect the replacement socket');
     assert.equal(reloads, 1, 'recovery must reload even though no prior handshake succeeded');
     assert.equal(ws.isConnected(), true);
     assert.deepEqual(

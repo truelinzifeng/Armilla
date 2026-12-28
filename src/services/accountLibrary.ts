@@ -9,7 +9,7 @@ export interface AccountTools {
   script: string | null;
   directory: string | null;
 }
-export function accountTools(action: 'read' | 'script' | 'directory' | 'launch' | 'clear') {
+function accountTools(action: 'read' | 'script' | 'directory' | 'launch' | 'clear') {
   return invoke<AccountTools>('account_tools', { action });
 }
 
@@ -41,6 +41,7 @@ function createLibrary(region: GameDataRegion) {
     ready: false,
   };
   const listeners = new Set<() => void>();
+  let successTimer: ReturnType<typeof setTimeout> | undefined;
   function update(patch: Partial<State>) {
     state = { ...state, ...patch };
     listeners.forEach((fn) => fn());
@@ -75,6 +76,7 @@ function createLibrary(region: GameDataRegion) {
             : source === 'latest'
               ? 'readingLatest'
               : 'importing';
+    clearTimeout(successTimer);
     update({ phase, stage, error: '', storageCode: undefined });
     try {
       if (tool) {
@@ -111,6 +113,11 @@ function createLibrary(region: GameDataRegion) {
       });
       if ((!snapshot && !reading) || (snapshot && snapshot.region !== region)) throw 'invalid';
       update({ snapshot, ready: true, stage: reading ? '' : 'success' });
+      if (!reading) {
+        successTimer = setTimeout(() => {
+          if (state.stage === 'success') update({ stage: '' });
+        }, 2500);
+      }
     } catch (e) {
       const code = String(e);
       if (code.startsWith('storage')) {
@@ -157,8 +164,6 @@ function createLibrary(region: GameDataRegion) {
     perform: run,
     report,
     loadTools,
-    importFile: (path?: string) => run(path ? 'file' : 'latest', path),
-    importClipboard: () => run('clipboard'),
   };
 }
 const libraries = { CN: createLibrary('CN'), JP: createLibrary('JP') };
@@ -174,8 +179,6 @@ export function useAccountLibrary(region: GameDataRegion, enabled = true) {
     report: store.report,
     loadTools: store.loadTools,
     snapshot: enabled ? state.snapshot : null,
-    importFile: store.importFile,
-    importClipboard: store.importClipboard,
     loading: state.phase !== 'idle',
     failed: state.error === 'readError',
   };

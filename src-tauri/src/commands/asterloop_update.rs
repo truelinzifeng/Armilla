@@ -601,10 +601,6 @@ pub fn request_asterloop_relaunch_update() -> Result<(), String> {
 #[tauri::command]
 pub async fn check_asterloop_update(download_if_found: bool) -> AsterloopUpdateStatus {
     let base = get_external_update_dir();
-    let settings = load_settings(&base);
-    let block_reason = current_block_reason();
-    let last_apply_note = load_last_apply_note(&base);
-
     {
         let mut busy = CHECK_IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
         if *busy {
@@ -622,10 +618,12 @@ pub async fn check_asterloop_update(download_if_found: bool) -> AsterloopUpdateS
 
     match result {
         Ok(mut status) => {
-            status.auto_update = settings.auto_update;
+            // Tasks and editor state can change during a long download.
+            let block_reason = current_block_reason();
+            status.auto_update = load_settings(&base).auto_update;
             status.can_apply_now = status.staged_version.is_some() && block_reason.is_none();
             status.block_reason = block_reason;
-            status.last_apply_note = last_apply_note;
+            status.last_apply_note = load_last_apply_note(&base);
             status
         }
         Err(err_msg) => {

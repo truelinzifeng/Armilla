@@ -482,6 +482,7 @@ export interface GameDataRefreshResult {
 let cachedBattleCatalog: BattleDisplayCatalog | null = null;
 let cachedBattleCatalogRegion: GameDataRegion = 'CN';
 let battleCatalogRevision = 0;
+let catalogRequestId = 0;
 let battleCatalogInFlight: Promise<BattleDisplayCatalog | null> | null = null;
 let battleCatalogInFlightRegion: GameDataRegion | null = null;
 const backgroundRefreshedRegions = new Set<GameDataRegion>();
@@ -517,6 +518,7 @@ export function setBattleCatalogForTesting(
   catalog: BattleDisplayCatalog | null,
   region: GameDataRegion = 'CN',
 ): void {
+  catalogRequestId++;
   cachedBattleCatalog = catalog;
   cachedBattleCatalogRegion = catalog?.region ?? region;
   battleCatalogInFlight = null;
@@ -543,11 +545,18 @@ export async function loadBattleCatalog(
   if (!forceReload && battleCatalogInFlight && battleCatalogInFlightRegion === region) {
     return battleCatalogInFlight;
   }
+  // Only the latest request may replace the shared catalog or release its in-flight entry.
+  const requestId = ++catalogRequestId;
   const req = (async () => {
     try {
       const cat = isTauri()
         ? await invoke<BattleDisplayCatalog>('get_battle_catalog', { region })
         : await apiGet<BattleDisplayCatalog>(`/battle-catalog?region=${encodeURIComponent(region)}`);
+      if (requestId !== catalogRequestId) {
+        return cachedBattleCatalogRegion === region && cachedBattleCatalog?.loaded
+          ? cachedBattleCatalog
+          : cat?.loaded ? cat : null;
+      }
       if (cat && cat.loaded) {
         if (cachedBattleCatalogRegion !== region) {
           clearMaafgoAssetCache();
@@ -562,7 +571,7 @@ export async function loadBattleCatalog(
     } catch {
       return null;
     } finally {
-      if (battleCatalogInFlightRegion === region) {
+      if (requestId === catalogRequestId) {
         battleCatalogInFlight = null;
         battleCatalogInFlightRegion = null;
       }

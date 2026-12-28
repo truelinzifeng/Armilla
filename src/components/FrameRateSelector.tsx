@@ -131,9 +131,10 @@ function FrameRateDropdown({ value, onChange }: FrameRateDropdownProps) {
       );
       setActiveIndex(index);
       // 使用 setTimeout 确保元素已渲染
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         listboxRef.current?.focus();
       }, 0);
+      return () => clearTimeout(timer);
     }
   }, [open, value]);
 

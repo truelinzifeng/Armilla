@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Portable package version label (e.g. v1.6.2)"
+        description: "Portable package version label (e.g. v1.7.0)"
         required: false
-        default: "v1.6.2"
+        default: "v1.7.0"
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           } elseif ("${{ github.event.inputs.release_version }}" -ne "") {
             $tag = "${{ github.event.inputs.release_version }}"
           } else {
-            $tag = "v1.6.2"
+            $tag = "v1.7.0"
           }
           echo "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Resolved Asterloop release label: $tag"
@@ -149,7 +149,7 @@ jobs:
                 $rel = $f.FullName.Substring((Resolve-Path "agent-patches").Path.Length + 1)
                 $targetPy = Join-Path $outDir $rel
                 Write-Host "Syntax-checking patched agent file: $rel"
-                & $pyExe -m py_compile $targetPy
+                & $pyExe -X "pycache_prefix=$env:RUNNER_TEMP/asterloop-pyc" -m py_compile $targetPy
                 if ($LASTEXITCODE -ne 0) { throw "py_compile failed for $rel" }
               }
             }

@@ -102,7 +102,8 @@ function scheduleReconnect() {
   reconnectDelay = Math.min(reconnectDelay * 2, 30000);
 }
 
-function onOpen() {
+function onOpen(event: Event) {
+  if (event.currentTarget !== ws) return;
   log.info('WebSocket 已连接');
   reconnectDelay = 1000;
 
@@ -119,6 +120,8 @@ function onOpen() {
 }
 
 function onClose(event: CloseEvent) {
+  // A delayed close from a replaced socket must not clear the new session.
+  if (event.currentTarget !== ws) return;
   suspendConfigSync();
   ws = null;
   currentlyConnected = false;
@@ -137,6 +140,7 @@ function onError() {
 }
 
 function onMessage(event: MessageEvent) {
+  if (event.currentTarget !== ws) return;
   let msg: WsMessage;
   try {
     msg = JSON.parse(event.data as string) as WsMessage;

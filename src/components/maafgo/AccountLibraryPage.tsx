@@ -30,7 +30,15 @@ import {
   type GameDataRegion,
   type BattleDisplayCatalog,
 } from '@/services/maafgoFarmingService';
-import { compareBond, materialInfo, type AccountSnapshot } from '@/utils/accountLibrary';
+import {
+  bondBucket,
+  bondBuckets,
+  portraitFrame,
+  type BondBucket,
+  compareBond,
+  materialInfo,
+  type AccountSnapshot,
+} from '@/utils/accountLibrary';
 import { materialGroups, materials } from '@/utils/accountMaterials';
 import { FeaturePageShell } from './FeaturePageShell';
 import {
@@ -69,7 +77,7 @@ function Library({ region }: { region: GameDataRegion }) {
   const revision = useSyncExternalStore(subscribeBattleCatalog, getBattleCatalogRevision);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [view, setView] = useState<'servants' | 'items'>('servants');
-  const [bond, setBond] = useState('');
+  const [bond, setBond] = useState<BondBucket | ''>('');
   const desktop = isTauri();
 
   useEffect(() => {
@@ -137,7 +145,6 @@ function Library({ region }: { region: GameDataRegion }) {
           <section className="mg-card px-4 py-3 space-y-3">
             <div className="flex items-center flex-wrap gap-x-3 gap-y-1">
               <h2 className="font-semibold text-base">{t('account.title')}</h2>
-              <span className="mg-badge">{region}</span>
               {snapshot && (
                 <>
                   <span className="text-sm text-text-secondary">
@@ -312,7 +319,7 @@ function Library({ region }: { region: GameDataRegion }) {
               bond={bond}
               choose={(key) => {
                 setView('servants');
-                setBond(bond === key && view === 'servants' ? '' : key);
+                setBond(bond === key ? '' : key);
               }}
             />
           )}
@@ -355,30 +362,23 @@ interface ViewProps {
   catalog: BattleDisplayCatalog | null;
 }
 
-const buckets = ['maxBond', 'highBond', 'nineBond', 'otherBond'] as const;
-function groupOf(n: number | null) {
-  return n === 15
-    ? 'maxBond'
-    : n != null && n >= 10
-      ? 'highBond'
-      : n === 9
-        ? 'nineBond'
-        : 'otherBond';
-}
-const colors = {
-  maxBond: 'text-amber-700 dark:text-amber-300',
-  highBond: 'text-accent',
-  nineBond: 'text-emerald-700 dark:text-emerald-300',
-  otherBond: 'text-text-secondary',
-};
 function Overview({
   revision,
   data,
   catalog,
   bond,
   choose,
-}: ViewProps & { revision: number; bond: string; choose: (key: string) => void }) {
+}: ViewProps & { revision: number; bond: BondBucket | ''; choose: (key: BondBucket) => void }) {
   const { t } = useTranslation();
+  const segments = useMemo(() => {
+    const totals = { maxBond: 0, highBond: 0, tenBond: 0, otherBond: 0 };
+    for (const s of data.servants) totals[bondBucket(s.bond_level)]++;
+    return bondBuckets.map((key) => ({
+      key,
+      count: totals[key],
+      percent: ((100 * totals[key]) / (data.servants.length || 1)).toFixed(1),
+    }));
+  }, [data.servants]);
   const counts = new Map(data.items.map((i) => [i.id, i.count]));
   const tea = data.items.filter(
     ({ id }) =>
@@ -412,25 +412,40 @@ function Overview({
           );
         })}
       </div>
-      <div className="flex flex-wrap gap-2 items-center text-[13px]">
-        <span className="text-text-secondary mr-1">{t('account.distribution')}</span>
-        {buckets.map((key) => (
-          <button
-            key={key}
-            aria-pressed={key === bond}
-            className={
-              'rounded-full px-3 py-1 border cursor-pointer hover:bg-bg-hover ' +
-              (key === bond ? 'border-accent bg-bg-secondary ' : 'border-border ') +
-              colors[key]
-            }
-            onClick={() => choose(key)}
-          >
-            {t('account.' + key)}{' '}
-            <b className="ml-2 tabular-nums">
-              {data.servants.filter((s) => groupOf(s.bond_level) === key).length}
-            </b>
-          </button>
-        ))}
+      <div className="al-distribution" role="group" aria-label={t('account.distribution')}>
+        <div className="al-legend">
+          <strong>{t('account.distribution')}</strong>
+          {segments.map(({ key, count, percent }) => (
+            <button
+              key={key}
+              data-bond={key}
+              aria-pressed={bond === key}
+              title={t('account.' + key) + ' · ' + percent + '%'}
+              onClick={() => choose(key)}
+            >
+              <span aria-hidden="true" />
+              {t('account.' + key)}
+              <b>{count}</b>
+            </button>
+          ))}
+        </div>
+        <div className="al-bar">
+          {segments.map(({ key, count, percent }) => {
+            if (!count) return null;
+            const label = t('account.' + key) + ' · ' + count + ' · ' + percent + '%';
+            return (
+              <button
+                key={key}
+                data-bond={key}
+                aria-pressed={bond === key}
+                aria-label={label}
+                title={label}
+                style={{ flex: count }}
+                onClick={() => choose(key)}
+              />
+            );
+          })}
+        </div>
       </div>
     </section>
   );
@@ -451,7 +466,7 @@ function Portrait({
   useEffect(() => {
     let live = true;
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return;
+      if (!live || !entry.isIntersecting) return;
       observer.disconnect();
       void accountFace(id, region, url)
         .then((value) => {
@@ -490,7 +505,11 @@ function AccountPortrait({
   region,
   name,
   show,
-}: Pick<FaceSelection, 'id' | 'region' | 'name'> & { show: (selection: FaceSelection) => void }) {
+  frame,
+}: Pick<FaceSelection, 'id' | 'region' | 'name'> & {
+  frame: ReturnType<typeof portraitFrame>;
+  show: (selection: FaceSelection) => void;
+}) {
   const { t } = useTranslation();
   const [url, setUrl] = useState(
     () => localStorage.getItem('asterloop.face.' + region + '.' + id) ?? '',
@@ -498,7 +517,8 @@ function AccountPortrait({
   return (
     <button
       type="button"
-      className="shrink-0 cursor-pointer rounded hover:ring-2 ring-accent"
+      className="al-frame"
+      data-frame={frame}
       onClick={() => show({ id, region, name, url, setUrl })}
       title={t('account.portrait')}
       aria-label={name + ' · ' + t('account.portrait')}
@@ -593,7 +613,6 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
   const [selected, setSelected] = useState<FaceSelection | null>(null);
   const [cls, setCls] = useState('');
   const [grand, setGrand] = useState(false);
-  const [grail, setGrail] = useState('allGrails');
   const [stars, setStars] = useState('');
   const [sort, setSort] = useState('bondDesc');
 
@@ -606,12 +625,7 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
       .filter((s) => {
         if (
           (grand && !s.is_grand) ||
-          (grail === 'fed' && !s.grail_count) ||
-          (grail === 'unfed' && !!s.grail_count) ||
-          (grail === 'hundred' && s.level !== 100) ||
-          (grail === 'beyond' && ((s.level ?? 0) < 102 || (s.level ?? 0) > 118)) ||
-          (grail === 'capped' && s.level !== 120) ||
-          (bond && groupOf(s.bond_level) !== bond) ||
+          (bond && bondBucket(s.bond_level) !== bond) ||
           (cls && normalizeServantClassKey(s.class) !== cls) ||
           (stars && String(s.rarity) !== stars)
         )
@@ -632,7 +646,7 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
         if (sort === 'stars') return (b.rarity ?? -1) - (a.rarity ?? -1) || byNo;
         return compareBond(a, b, sort === 'bondAsc') || byNo;
       });
-  }, [data, catalog, search, cls, stars, sort, bond, grand, grail]);
+  }, [data, catalog, search, cls, stars, sort, bond, grand]);
 
   return (
     <>
@@ -670,18 +684,6 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
             </option>
           ))}
         </select>
-        <select
-          className="mg-select"
-          value={grail}
-          aria-label={t('account.allGrails')}
-          onChange={(e) => setGrail(e.target.value)}
-        >
-          {['allGrails', 'fed', 'hundred', 'beyond', 'capped', 'unfed'].map((k) => (
-            <option key={k} value={k}>
-              {t('account.' + k)}
-            </option>
-          ))}
-        </select>
         <button
           className={'mg-btn ' + (grand ? 'mg-btn--primary' : '')}
           aria-pressed={grand}
@@ -705,35 +707,23 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
       {selected && <FaceDialog {...selected} close={() => setSelected(null)} />}
       <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,216px),1fr))]">
         {rows.map((s) => (
-          <article
-            key={s.id}
-            className="al-owned flex items-center gap-2.5 p-2 rounded-md"
-            data-tier={
-              s.is_grand
-                ? 'grand'
-                : s.grail_count
-                  ? (s.level ?? 0) >= 120
-                    ? 'full'
-                    : 'fed'
-                  : (s.rarity ?? 0)
-            }
-          >
-            <AccountPortrait show={setSelected} id={s.id} name={s.name} region={data.region} />
-            <div className="min-w-0 text-[12px] text-text-secondary tabular-nums leading-[18px]">
+          <article key={s.id} className="al-owned flex items-center gap-2.5 p-2 rounded-md">
+            <AccountPortrait
+              frame={portraitFrame(s)}
+              show={setSelected}
+              id={s.id}
+              name={s.name}
+              region={data.region}
+            />
+            <div className="min-w-0 whitespace-nowrap text-[12px] text-text-secondary tabular-nums leading-[18px]">
               <h3 className="truncate font-semibold text-[13px] text-text-primary" title={s.name}>
                 {catalog?.servants[s.id]?.name || s.name}
               </h3>
-              <div className="flex gap-1 flex-wrap">
-                {s.is_grand && <b className="al-crown">{t('account.grand')}</b>}
-                {!!s.grail_count && (
-                  <b className="al-cup">{t('account.grails', { count: s.grail_count })}</b>
-                )}
-              </div>
               <div>
                 Lv.{s.level ?? '—'} · NP
                 {s.np ?? '—'}
               </div>
-              <div className={colors[groupOf(s.bond_level)]}>
+              <div className="al-bond" data-bond={bondBucket(s.bond_level)}>
                 {t('account.bond')} {s.bond_level ?? '—'}/{s.bond_limit ?? '—'}
               </div>
               <div>
