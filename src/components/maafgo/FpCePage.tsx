@@ -1,91 +1,131 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Archive,
-  ChevronRight,
-  FlaskConical,
-  Flame,
-  Gift,
-  Play,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  StopCircle,
-  TrendingUp,
-  UserRound,
-} from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import {
-  findFpCeTask,
-  findFreeFpTask,
+  buildExpballKeepTargetEdits,
   FP_CE_OPT,
-  FREE_FP_TASK_NAME,
+  parseExpballKeepCatalog,
+  readExpballKeepTargets,
+  sanitizeExpballValues,
+  validateExpballKeepTargets,
+  type ExpballKeepCard,
+  type ExpballKeepTarget,
+} from '@/services/expballService';
+import {
+  findFpCeTask,
   loadBattleCatalog,
-  parseExpballServantCases,
   readInputOpt,
   readSelectOpt,
   resolveGameDataRegion,
-  validateFeedTargetLevel,
   type BattleDisplayCatalog,
 } from '@/services/maafgoFarmingService';
 import { taskStartService } from '@/services/taskStartService';
-import { OptionEditor } from '@/components/OptionEditor';
-import { FeaturePageShell } from './FeaturePageShell';
-import {
-  getServantClassDisplay,
-  ServantFace,
-  ServantPickerModal,
-} from './ServantPickerModal';
+import { MaafgoAssetImg } from './MaafgoFarmingControls';
+import '@/styles/armilla-logistics.css';
 
-export function FpCePage() {
+function FallbackArt({ kind }: { kind: 'servant' | 'equip' }) {
+  if (kind === 'servant') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="8.5" r="4" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 9h8M8 13h6" />
+    </svg>
+  );
+}
+
+export interface FpCePageProps {
+  /** 当由 LogisticsWorkspace 承载时传 true，仅渲染纯舞台内容（页脚由壳层统一提供） */
+  embedded?: boolean;
+}
+
+export function FpCePage({ embedded = false }: FpCePageProps) {
   const instance = useAppStore((s) => s.getActiveInstance());
   const projectInterface = useAppStore((s) => s.projectInterface);
   const setTaskOptionValue = useAppStore((s) => s.setTaskOptionValue);
   const toggleTaskEnabled = useAppStore((s) => s.toggleTaskEnabled);
-  const addTaskToInstance = useAppStore((s) => s.addTaskToInstance);
-  const runningFeaturePage = useAppStore((s) => s.runningFeaturePage);
-  const [showKeepTargets, setShowKeepTargets] = useState(false);
-  const [servantPickerOpen, setServantPickerOpen] = useState(false);
+
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerKind, setPickerKind] = useState<'servant' | 'equip'>('servant');
+  const [pickerQuery, setPickerQuery] = useState('');
+  const [countDrafts, setCountDrafts] = useState<Record<number, string>>({});
 
   const region = resolveGameDataRegion(instance?.resourceName);
 
-  const fetchCatalog = useCallback(
-    async (force = false) => {
-      setCatalogLoading(true);
-      setCatalogError(null);
-      try {
-        const res = await loadBattleCatalog(region, force);
-        setCatalog(res);
-        if (!res || (!res.loaded && Object.keys(res.servants).length === 0)) {
-          setCatalogError('未能加载本地从者资料，请点击重试或检查运行目录资源。');
-        }
-      } catch (err) {
-        setCatalogError(err instanceof Error ? err.message : '加载从者资料失败，请重试。');
-      } finally {
-        setCatalogLoading(false);
-      }
-    },
-    [region],
-  );
-
   useEffect(() => {
-    void fetchCatalog(false);
-  }, [fetchCatalog]);
+    let alive = true;
+    void loadBattleCatalog(region, false)
+      .then((res) => {
+        if (alive && res) setCatalog(res);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [region]);
 
-  const expballServantMeta = useMemo(
-    () => parseExpballServantCases(projectInterface),
-    [projectInterface],
+  const keepCatalog = useMemo(
+    () => parseExpballKeepCatalog(projectInterface, catalog),
+    [projectInterface, catalog],
   );
+
+  const cardLookup = useMemo(() => {
+    const map = new Map<string, ExpballKeepCard>();
+    for (const c of keepCatalog.servants) map.set(`servant:${c.id}`, c);
+    for (const c of keepCatalog.equips) map.set(`equip:${c.id}`, c);
+    return map;
+  }, [keepCatalog]);
 
   const ceTask = findFpCeTask(instance);
-  const freeFpTask = findFreeFpTask(instance);
+
+  // T2 静默防护：确保废弃项与 store4/levelup 等保持安全默认值
+  useEffect(() => {
+    if (!instance || !ceTask) return;
+    const raw = ceTask.optionValues ?? {};
+    const sanitized = sanitizeExpballValues(raw);
+    for (const [k, v] of Object.entries(sanitized)) {
+      if (JSON.stringify(raw[k]) !== JSON.stringify(v)) {
+        setTaskOptionValue(instance.id, ceTask.id, k, v);
+      }
+    }
+  }, [instance, ceTask, setTaskOptionValue]);
+
+  // ESC 关闭选卡弹窗
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pickerOpen]);
+
+  const applyEdits = useCallback(
+    (edits: Record<string, import('@/types/interface').OptionValue>) => {
+      if (!instance || !ceTask) return;
+      for (const [k, v] of Object.entries(edits)) {
+        setTaskOptionValue(instance.id, ceTask.id, k, v);
+      }
+    },
+    [instance, ceTask, setTaskOptionValue],
+  );
 
   if (!instance || !ceTask) {
     return (
-      <div className="mg-page flex items-center justify-center text-text-muted p-6">
+      <div
+        className="subpage"
+        data-testid="page-fp-ce"
+        style={{ alignItems: 'center', justifyContent: 'center', padding: 24, color: 'var(--text-muted)' }}
+      >
         未找到「搓丸子」任务配置。
       </div>
     );
@@ -93,7 +133,6 @@ export function FpCePage() {
 
   const values = ceTask.optionValues ?? {};
   const isRunning = instance.isRunning;
-  const isThisRunning = isRunning && runningFeaturePage === 'fp_ce';
 
   const autoCeOn = readSelectOpt(values, FP_CE_OPT.AUTO_CE, ['off', 'on'] as const, 'off') === 'on';
   const ceStar = readSelectOpt(values, FP_CE_OPT.CE_STAR, ['1', '2'] as const, '1');
@@ -103,12 +142,10 @@ export function FpCePage() {
     ['none', '3', '4', '3_4'] as const,
     'none',
   );
+  const extra3On = extraMat === '3' || extraMat === '3_4';
+  const extra4On = extraMat === '4' || extraMat === '3_4';
   const recMatOn =
     readSelectOpt(values, FP_CE_OPT.RECOMMENDED_MAT, ['off', 'on'] as const, 'off') === 'on';
-  const maxMatBatches = readInputOpt(values, FP_CE_OPT.MAX_MAT_BATCHES, 'max_material_batches', '10');
-  const maxCeQp = readInputOpt(values, FP_CE_OPT.MAX_CE_QP, 'max_ce_qp', '100000');
-  const storeFinishedOn =
-    readSelectOpt(values, FP_CE_OPT.STORE_FINISHED, ['off', 'on'] as const, 'off') === 'on';
 
   const autoFpOn = readSelectOpt(values, FP_CE_OPT.AUTO_FP, ['off', 'on'] as const, 'off') === 'on';
   const fpBatchSize = readSelectOpt(values, FP_CE_OPT.FP_BATCH_SIZE, ['10', '100'] as const, '10');
@@ -120,86 +157,48 @@ export function FpCePage() {
   );
   const fpMaxBatches = readInputOpt(values, FP_CE_OPT.FP_MAX_BATCHES, 'max_draw_batches', '50');
   const fpReserve = readInputOpt(values, FP_CE_OPT.FP_RESERVE, 'friend_points_reserve', '0');
+
   const keepTargetsOn =
+    fpBatchSize === '10' &&
     readSelectOpt(values, FP_CE_OPT.KEEP_TARGETS_MODE, ['off', 'on'] as const, 'off') === 'on';
   const keepAllStopOn =
+    keepTargetsOn &&
     readSelectOpt(values, FP_CE_OPT.KEEP_ALL_STOP, ['off', 'on'] as const, 'off') === 'on';
+  const keepTargets = readExpballKeepTargets(values);
 
-  const storeExpOn =
-    readSelectOpt(values, FP_CE_OPT.STORE_EXP, ['off', 'on'] as const, 'off') === 'on';
-  const storeExp4On =
-    readSelectOpt(values, FP_CE_OPT.STORE_EXP_4, ['off', 'on'] as const, 'off') === 'on';
   const storeExp5On =
+    readSelectOpt(values, FP_CE_OPT.STORE_EXP, ['off', 'on'] as const, 'off') === 'on' &&
     readSelectOpt(values, FP_CE_OPT.STORE_EXP_5, ['off', 'on'] as const, 'off') === 'on';
 
   const autoSellOn =
     readSelectOpt(values, FP_CE_OPT.AUTO_SELL, ['off', 'on'] as const, 'off') === 'on';
   const sellExp4On =
+    autoSellOn &&
     readSelectOpt(values, FP_CE_OPT.SELL_EXP_4, ['off', 'on'] as const, 'off') === 'on';
   const sellExp5On =
+    autoSellOn &&
     readSelectOpt(values, FP_CE_OPT.SELL_EXP_5, ['off', 'on'] as const, 'off') === 'on';
 
-  const autoFeedOn =
-    readSelectOpt(values, FP_CE_OPT.AUTO_FEED, ['off', 'on'] as const, 'off') === 'on';
-  const feedServantOpt = values[FP_CE_OPT.FEED_SERVANT];
-  const feedServantCase = feedServantOpt?.type === 'select' ? feedServantOpt.caseName : 'none';
-  const feedServantId =
-    feedServantCase && feedServantCase !== 'none' && /^[1-9][0-9]*$/.test(feedServantCase)
-      ? Number(feedServantCase)
+  const hasAllModeTarget = keepTargets.some((t) => t.mode === 'all');
+  const canUseStopWhenAllMet = keepTargets.length > 0 && !hasAllModeTarget;
+  const keepValidationError =
+    autoFpOn && keepTargetsOn
+      ? validateExpballKeepTargets(keepTargets, keepAllStopOn, projectInterface)
       : null;
-  const feedServantInfo = useMemo(() => {
-    if (!feedServantId) return null;
-    const catItem = catalog?.servants[String(feedServantId)];
-    const fallbackItem = expballServantMeta.fallbackEntries.find((e) => e.id === feedServantId);
-    if (!catItem && !fallbackItem) {
-      return { id: feedServantId, name: `从者 ${feedServantId}`, className: undefined, rarity: undefined };
-    }
-    return {
-      id: feedServantId,
-      name: catItem?.name || fallbackItem?.name || `从者 ${feedServantId}`,
-      className: catItem?.className ?? fallbackItem?.className,
-      rarity: catItem?.rarity ?? fallbackItem?.rarity,
-    };
-  }, [feedServantId, catalog, expballServantMeta]);
 
-  const feedTargetLevel = readInputOpt(values, FP_CE_OPT.FEED_TARGET_LEVEL, 'target_level', '120');
-  const feedLevelCheck = validateFeedTargetLevel(feedTargetLevel);
-  const feedServantValid =
-    feedServantId !== null &&
-    (expballServantMeta.allowedIds.size === 0 || expballServantMeta.allowedIds.has(feedServantId));
-  const feedBlockingError = autoFeedOn
-    ? !feedServantValid
-      ? '已开启「自动喂从者」，请先点击选择目标从者（未选定目标前禁止启动，避免误喂其他从者）。'
-      : !feedLevelCheck.valid
-        ? feedLevelCheck.error || '目标等级无效（需为 1–120 的整数）'
-        : null
-    : null;
-
-  const qpFullMode = readSelectOpt(values, FP_CE_OPT.QP_FULL, ['stop', 'continue'] as const, 'stop');
-  const maxCycles = readInputOpt(values, FP_CE_OPT.MAX_CYCLES, 'max_cycles', '200');
-
-  const has100KeepConflict = autoFpOn && fpBatchSize === '100' && keepTargetsOn;
-
-  const activeWorkflows: string[] = [];
-  if (autoCeOn) activeWorkflows.push(`搓${ceStar}星丸子`);
-  if (autoFpOn) activeWorkflows.push(`抽友情(${fpBatchSize}抽)`);
-  if (storeExpOn) activeWorkflows.push('存经验值卡');
-  if (autoSellOn) activeWorkflows.push('自动变还');
-  if (autoFeedOn) activeWorkflows.push('自动喂从者');
-
-  const syncTaskEnabled = (nextState: {
+  const syncTaskEnabled = (next: {
     autoCe?: boolean;
     autoFp?: boolean;
-    storeExp?: boolean;
-    autoSell?: boolean;
-    autoFeed?: boolean;
+    store5?: boolean;
+    sell4?: boolean;
+    sell5?: boolean;
   }) => {
     const anyOn =
-      (nextState.autoCe ?? autoCeOn) ||
-      (nextState.autoFp ?? autoFpOn) ||
-      (nextState.storeExp ?? storeExpOn) ||
-      (nextState.autoSell ?? autoSellOn) ||
-      (nextState.autoFeed ?? autoFeedOn);
+      (next.autoCe ?? autoCeOn) ||
+      (next.autoFp ?? autoFpOn) ||
+      (next.store5 ?? storeExp5On) ||
+      (next.sell4 ?? sellExp4On) ||
+      (next.sell5 ?? sellExp5On);
     if (anyOn && !ceTask.enabled) {
       toggleTaskEnabled(instance.id, ceTask.id);
     } else if (!anyOn && ceTask.enabled) {
@@ -208,779 +207,693 @@ export function FpCePage() {
   };
 
   const setSelect = (key: string, caseName: string) => {
+    if (isRunning) return;
     setTaskOptionValue(instance.id, ceTask.id, key, { type: 'select', caseName });
   };
 
   const setInput = (key: string, field: string, val: string) => {
+    if (isRunning) return;
     setTaskOptionValue(instance.id, ceTask.id, key, { type: 'input', values: { [field]: val } });
   };
 
-  const toggleFlow = (
-    key: string,
-    field: 'autoCe' | 'autoFp' | 'storeExp' | 'autoSell' | 'autoFeed',
-    next: boolean,
-  ) => {
-    setSelect(FP_CE_OPT.RUN_MODE, 'normal');
-    setSelect(key, next ? 'on' : 'off');
-    syncTaskEnabled({ [field]: next });
+  const toggleExtraMat = (star: '3' | '4') => {
+    if (isRunning) return;
+    const next3 = star === '3' ? !extra3On : extra3On;
+    const next4 = star === '4' ? !extra4On : extra4On;
+    const nextVal = next3 && next4 ? '3_4' : next3 ? '3' : next4 ? '4' : 'none';
+    setSelect(FP_CE_OPT.EXTRA_MAT, nextVal);
   };
 
-  const canStartCe =
-    activeWorkflows.length > 0 && !has100KeepConflict && !feedBlockingError && !isRunning;
+  const toggleStore5 = () => {
+    if (isRunning) return;
+    const next = !storeExp5On;
+    applyEdits({
+      [FP_CE_OPT.STORE_EXP]: { type: 'select', caseName: next ? 'on' : 'off' },
+      [FP_CE_OPT.STORE_EXP_5]: { type: 'select', caseName: next ? 'on' : 'off' },
+      [FP_CE_OPT.STORE_EXP_4]: { type: 'select', caseName: 'off' },
+    });
+    syncTaskEnabled({ store5: next });
+  };
 
-  const handleStartCe = () => {
+  const toggleSellExp = (star: '4' | '5') => {
+    if (isRunning) return;
+    const next4 = star === '4' ? !sellExp4On : sellExp4On;
+    const next5 = star === '5' ? !sellExp5On : sellExp5On;
+    const anySell = next4 || next5;
+    applyEdits({
+      [FP_CE_OPT.AUTO_SELL]: { type: 'select', caseName: anySell ? 'on' : 'off' },
+      [FP_CE_OPT.SELL_EXP_4]: { type: 'select', caseName: next4 ? 'on' : 'off' },
+      [FP_CE_OPT.SELL_EXP_5]: { type: 'select', caseName: next5 ? 'on' : 'off' },
+    });
+    syncTaskEnabled({ sell4: next4, sell5: next5 });
+  };
+
+  const handleBatchSizeChange = (size: '10' | '100') => {
+    if (isRunning) return;
+    if (size === '100') {
+      applyEdits({
+        [FP_CE_OPT.FP_BATCH_SIZE]: { type: 'select', caseName: '100' },
+        [FP_CE_OPT.KEEP_TARGETS_MODE]: { type: 'select', caseName: 'off' },
+        [FP_CE_OPT.KEEP_ALL_STOP]: { type: 'select', caseName: 'off' },
+      });
+    } else {
+      setSelect(FP_CE_OPT.FP_BATCH_SIZE, '10');
+    }
+  };
+
+  const commitKeepTargets = (nextTargets: ExpballKeepTarget[], nextStopAll: boolean) => {
+    if (isRunning) return;
+    const effectiveStop =
+      nextStopAll && nextTargets.length > 0 && !nextTargets.some((t) => t.mode === 'all');
+    try {
+      const edits = buildExpballKeepTargetEdits(
+        nextTargets,
+        effectiveStop,
+        projectInterface ?? undefined,
+      );
+      // 保留对象开关在清空时仍保持开启态，方便用户继续点 ＋ 选卡
+      edits[FP_CE_OPT.KEEP_TARGETS_MODE] = { type: 'select', caseName: 'on' };
+      applyEdits(edits);
+    } catch {
+      // 保留对象校验未通过时忽略非法写入
+    }
+  };
+
+  const handleAddKeepCard = (card: ExpballKeepCard) => {
+    if (keepTargets.length >= 5) return;
+    if (keepTargets.some((t) => t.kind === card.kind && t.id === card.id)) {
+      setPickerOpen(false);
+      return;
+    }
+    const next: ExpballKeepTarget[] = [
+      ...keepTargets,
+      { kind: card.kind, id: card.id, mode: 'all', count: 1 },
+    ];
+    commitKeepTargets(next, false);
+    setPickerOpen(false);
+  };
+
+  const handleRemoveKeepTarget = (idx: number) => {
+    const next = keepTargets.filter((_, i) => i !== idx);
+    setCountDrafts((prev) => {
+      const copy = { ...prev };
+      delete copy[idx];
+      return copy;
+    });
+    commitKeepTargets(next, keepAllStopOn);
+  };
+
+  const handleToggleTargetMode = (idx: number, mode: 'all' | 'count') => {
+    const next = keepTargets.map((t, i) =>
+      i === idx ? { ...t, mode, count: mode === 'count' ? Math.max(1, t.count || 1) : 1 } : t,
+    );
+    if (mode === 'all') {
+      setCountDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[idx];
+        return copy;
+      });
+    }
+    commitKeepTargets(next, mode === 'all' ? false : keepAllStopOn);
+  };
+
+  const handleTargetCountChange = (idx: number, raw: string) => {
+    setCountDrafts((prev) => ({ ...prev, [idx]: raw }));
+    if (!/^[1-9]\d{0,3}$/.test(raw)) return;
+    const parsed = Number(raw);
+    if (parsed < 1 || parsed > 9999) return;
+    const next = keepTargets.map((t, i) =>
+      i === idx ? { ...t, mode: 'count' as const, count: parsed } : t,
+    );
+    commitKeepTargets(next, keepAllStopOn);
+  };
+
+  const handleTargetCountBlur = (idx: number) => {
+    const raw = countDrafts[idx];
+    if (raw === undefined) return;
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 9999) {
+      setCountDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[idx];
+        return copy;
+      });
+    } else {
+      const clamped = Math.max(1, Math.min(9999, Number.isFinite(parsed) ? Math.floor(parsed) : 1));
+      const next = keepTargets.map((t, i) =>
+        i === idx ? { ...t, mode: 'count' as const, count: clamped } : t,
+      );
+      setCountDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[idx];
+        return copy;
+      });
+      commitKeepTargets(next, keepAllStopOn);
+    }
+  };
+
+  const pickerList = useMemo(() => {
+    const source = pickerKind === 'servant' ? keepCatalog.servants : keepCatalog.equips;
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.label.toLowerCase().includes(q) ||
+        String(item.id).includes(q) ||
+        (item.collectionNo !== undefined && String(item.collectionNo).includes(q)),
+    );
+  }, [keepCatalog, pickerKind, pickerQuery]);
+
+  const anyWorkflowOn = autoCeOn || autoFpOn || storeExp5On || sellExp4On || sellExp5On;
+  const canStart = anyWorkflowOn && !keepValidationError && !isRunning;
+
+  const handleStandaloneStartOrStop = () => {
     if (isRunning) {
       document.dispatchEvent(new CustomEvent('mxu-stop-tasks', { detail: { source: 'button' } }));
       return;
     }
-    if (!canStartCe) return;
-    setSelect(FP_CE_OPT.RUN_MODE, 'normal');
+    if (!canStart) return;
     if (!ceTask.enabled) toggleTaskEnabled(instance.id, ceTask.id);
     const freshInst = useAppStore.getState().getActiveInstance();
     if (!freshInst) return;
     void taskStartService.start(freshInst, { singleTaskId: ceTask.id });
   };
 
-  const handleTestFeedServant = () => {
-    if (isRunning || !feedServantValid || !feedServantId) return;
-    if (!ceTask.enabled) toggleTaskEnabled(instance.id, ceTask.id);
-    const freshInst = useAppStore.getState().getActiveInstance();
-    if (!freshInst) return;
-    void taskStartService.start(freshInst, {
-      singleTaskId: ceTask.id,
-      taskOptionOverrides: {
-        [ceTask.id]: {
-          [FP_CE_OPT.RUN_MODE]: { type: 'select', caseName: 'test_servant' },
-          [FP_CE_OPT.FEED_SERVANT]: { type: 'select', caseName: String(feedServantId) },
-          [FP_CE_OPT.FEED_TARGET_LEVEL]: {
-            type: 'input',
-            values: { target_level: feedLevelCheck.valid ? String(feedLevelCheck.value) : '120' },
-          },
-        },
-      },
-    });
-  };
-
-  const handleRunFreeFpOnce = () => {
-    if (isRunning || !projectInterface) return;
-    let targetTask = freeFpTask;
-    if (!targetTask) {
-      const def = projectInterface.task.find((t) => t.name === FREE_FP_TASK_NAME);
-      if (!def) return;
-      addTaskToInstance(instance.id, def);
-      const updated = useAppStore.getState().getActiveInstance();
-      targetTask = findFreeFpTask(updated);
-    }
-    const freshInst = useAppStore.getState().getActiveInstance();
-    if (!freshInst || !targetTask) return;
-    void taskStartService.start(freshInst, { singleTaskId: targetTask.id });
-  };
-
-  const mainContent = (
-    <div className="space-y-3.5 max-w-[840px]">
-      <div className="space-y-3">
-        {/* 1. 自动搓丸子 */}
-        <div
-          className={`mg-card p-4 space-y-2.5 ${autoCeOn ? 'border-accent/60' : ''}`}
-          data-testid="fpce-card-ce"
-        >
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-accent-light text-accent flex items-center justify-center shrink-0">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[15px] font-semibold text-text-primary">自动搓丸子</div>
-                <div className="text-[12.5px] text-text-muted mt-0.5">
-                  低星未锁定礼装合成为 {ceStar} 星经验丸子
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              data-testid="fpce-switch-ce"
-              aria-checked={autoCeOn}
-              disabled={isRunning}
-              onClick={() => toggleFlow(FP_CE_OPT.AUTO_CE, 'autoCe', !autoCeOn)}
-              className="mg-switch"
-            />
-          </div>
-          {autoCeOn && (
-            <div className="mg-warn-box">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>重要礼装请先在游戏内锁定；达到批次/QP 上限后需手动锁定半成品。</span>
-            </div>
-          )}
-        </div>
-
-        {/* 2. 自动抽友情 */}
-        <div
-          className={`mg-card p-4 space-y-2.5 ${autoFpOn ? 'border-accent/60' : ''}`}
-          data-testid="fpce-card-fp"
-        >
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-accent-light text-accent flex items-center justify-center shrink-0">
-                <Gift className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-[15px] font-semibold text-text-primary">
-                  自动抽友情（消耗友情点）
-                </div>
-                <div className="text-[12.5px] text-text-muted mt-0.5">
-                  持续消耗友情点召唤，可与搓丸子联动
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              data-testid="fpce-switch-fp"
-              aria-checked={autoFpOn}
-              disabled={isRunning}
-              onClick={() => toggleFlow(FP_CE_OPT.AUTO_FP, 'autoFp', !autoFpOn)}
-              className="mg-switch"
-            />
-          </div>
-
-          {autoFpOn && (
-            <div className="mg-warn-box">
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                抽前请核对游戏「自动变还设定」（国服蓝留白卖），变还不可找回；100 抽不支持逐页保留目标。
-              </span>
-            </div>
-          )}
-
-          {has100KeepConflict && (
-            <div className="flex items-start gap-2 p-2.5 rounded-lg border border-error/40 bg-error/10 text-error text-[13px]">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>100 抽与「保留对象」冲突，请改为 10 抽或关闭保留对象。</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 联动整理与消耗 */}
-      <div className="mg-card p-4 space-y-2.5">
-        <div className="mg-section-title mb-0.5">联动整理与消耗</div>
-
-        <div className="divide-y divide-border">
-          <div className="flex items-center justify-between gap-4 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Archive className="w-4 h-4 text-text-secondary shrink-0" />
-              <div>
-                <div className="text-[14px] font-medium text-text-primary">优先存入经验值卡</div>
-                <div className="text-[12.5px] text-text-muted">4★ / 5★ 经验值卡优先入保管室</div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={storeExpOn}
-              disabled={isRunning}
-              onClick={() => toggleFlow(FP_CE_OPT.STORE_EXP, 'storeExp', !storeExpOn)}
-              className="mg-switch"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Flame className="w-4 h-4 text-warning shrink-0" />
-              <div>
-                <div className="text-[14px] font-medium text-text-primary">自动变还（经验值卡）</div>
-                <div className="text-[12.5px] text-warning">
-                  不可逆，处理未锁定库存；友情从者与纹章贩卖暂未开放
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoSellOn}
-              disabled={isRunning}
-              onClick={() => toggleFlow(FP_CE_OPT.AUTO_SELL, 'autoSell', !autoSellOn)}
-              className="mg-switch"
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-4 py-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <TrendingUp className="w-4 h-4 text-warning shrink-0" />
-              <div>
-                <div className="text-[14px] font-medium text-text-primary">自动喂从者</div>
-                <div className="text-[12.5px] text-warning">
-                  按游戏「推荐选择」消耗经验值卡（可能含 5★）
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoFeedOn}
-              disabled={isRunning}
-              onClick={() => toggleFlow(FP_CE_OPT.AUTO_FEED, 'autoFeed', !autoFeedOn)}
-              className="mg-switch"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 每日免费友情 10 连 */}
-      <div className="mg-card px-4 py-3.5 flex items-center justify-between gap-4 flex-wrap">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[14.5px] font-semibold text-text-primary">每日免费友情 10 连</span>
-            <span className="mg-badge">零友情点消耗</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          data-testid="fpce-run-free-10"
-          disabled={isRunning}
-          onClick={handleRunFreeFpOnce}
-          className="mg-btn mg-btn--sm"
-        >
-          <Play className="w-3.5 h-3.5" />
-          <span>单次执行</span>
-        </button>
-      </div>
-    </div>
-  );
-
-  const hasRightSettings = autoCeOn || autoFpOn || storeExpOn || autoSellOn || autoFeedOn;
-
-  const rightSettings = hasRightSettings ? (
-    <div className="space-y-1">
-      {autoCeOn && (
-        <div className="mg-setting-group">
-          <div className="mg-section-title">搓丸子设置</div>
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">丸子星级</span>
-              <div className="mg-seg">
-                {(['1', '2'] as const).map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    data-active={ceStar === star}
-                    disabled={isRunning}
-                    onClick={() => setSelect(FP_CE_OPT.CE_STAR, star)}
-                    className="mg-seg__item"
-                  >
-                    {star} 星
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="fpce-extra-mat" className="mg-setting-label">
-                额外素材
-              </label>
-              <select
-                id="fpce-extra-mat"
-                value={extraMat}
-                disabled={isRunning}
-                onChange={(e) => setSelect(FP_CE_OPT.EXTRA_MAT, e.target.value)}
-                className="mg-select"
-              >
-                <option value="none">仅 1、2 星</option>
-                <option value="3">允许 3 星</option>
-                <option value="4">允许 4 星</option>
-                <option value="3_4">允许 3、4 星</option>
-              </select>
-            </div>
-
-            <div className="mg-setting-row">
-              <span className="mg-setting-label">满破用推荐素材</span>
+  const stageNode = (
+    <div className="subpage" data-testid="page-fp-ce">
+      <div className="ce-grid">
+        {/* 左列：自动搓丸子 + 溢出经验卡处理 */}
+        <div className="ce-col">
+          <div className="card card-pad" data-testid="fpce-card-ce">
+            <div className="card-head">
+              <span className="card-title">自动搓丸子</span>
               <button
                 type="button"
                 role="switch"
-                aria-checked={recMatOn}
+                data-testid="fpce-switch-ce"
+                aria-checked={autoCeOn}
                 disabled={isRunning}
-                onClick={() => setSelect(FP_CE_OPT.RECOMMENDED_MAT, recMatOn ? 'off' : 'on')}
-                className="mg-switch"
+                onClick={() => {
+                  const next = !autoCeOn;
+                  setSelect(FP_CE_OPT.AUTO_CE, next ? 'on' : 'off');
+                  syncTaskEnabled({ autoCe: next });
+                }}
+                className="switch"
               />
             </div>
 
-            <div className="mg-setting-row">
-              <span className="mg-setting-label">满级丸子入保管室</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={storeFinishedOn}
-                disabled={isRunning}
-                onClick={() => setSelect(FP_CE_OPT.STORE_FINISHED, storeFinishedOn ? 'off' : 'on')}
-                className="mg-switch"
-              />
-            </div>
+            {autoCeOn && (
+              <div className="ce-card-body">
+                <div className="param-row">
+                  <span className="param-row__label">底卡星级</span>
+                  <div className="seg">
+                    {(['1', '2'] as const).map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        disabled={isRunning}
+                        onClick={() => setSelect(FP_CE_OPT.CE_STAR, star)}
+                        className={`seg__item${ceStar === star ? ' active' : ''}`}
+                      >
+                        {star}★
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">批次上限</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={maxMatBatches}
-                disabled={isRunning}
-                onChange={(e) =>
-                  setInput(FP_CE_OPT.MAX_MAT_BATCHES, 'max_material_batches', e.target.value)
-                }
-                className="mg-input h-8 w-24 text-center"
-              />
-            </div>
+                <div className="param-row">
+                  <span className="param-row__label">额外素材</span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => toggleExtraMat('3')}
+                      className={`chip${extra3On ? ' active' : ''}`}
+                    >
+                      3★
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => toggleExtraMat('4')}
+                      className={`chip${extra4On ? ' active' : ''}`}
+                    >
+                      4★
+                    </button>
+                  </div>
+                </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">QP 上限</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={maxCeQp}
-                disabled={isRunning}
-                onChange={(e) => setInput(FP_CE_OPT.MAX_CE_QP, 'max_ce_qp', e.target.value)}
-                className="mg-input h-8 w-28 text-center"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {autoFpOn && (
-        <div className="mg-setting-group">
-          <div className="mg-section-title">抽友情设置</div>
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">每批抽数</span>
-              <div className="mg-seg">
-                {(['10', '100'] as const).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    data-active={fpBatchSize === sz}
-                    disabled={isRunning}
-                    onClick={() => setSelect(FP_CE_OPT.FP_BATCH_SIZE, sz)}
-                    className="mg-seg__item"
-                  >
-                    {sz} 抽
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">寻池方向</span>
-              <div className="mg-seg">
-                <button
-                  type="button"
-                  data-active={fpDirection === 'left'}
-                  disabled={isRunning}
-                  onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'left')}
-                  className="mg-seg__item"
-                >
-                  向左
-                </button>
-                <button
-                  type="button"
-                  data-active={fpDirection === 'right'}
-                  disabled={isRunning}
-                  onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'right')}
-                  className="mg-seg__item"
-                >
-                  向右
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">保留友情点</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={fpReserve}
-                disabled={isRunning}
-                onChange={(e) =>
-                  setInput(FP_CE_OPT.FP_RESERVE, 'friend_points_reserve', e.target.value)
-                }
-                className="mg-input h-8 w-28 text-center"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="mg-setting-label">最多批次</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={fpMaxBatches}
-                disabled={isRunning}
-                onChange={(e) =>
-                  setInput(FP_CE_OPT.FP_MAX_BATCHES, 'max_draw_batches', e.target.value)
-                }
-                className="mg-input h-8 w-24 text-center"
-              />
-            </div>
-
-            <div className="mg-setting-row pt-1">
-              <span className="mg-setting-label">保留对象</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={keepTargetsOn}
-                disabled={isRunning || fpBatchSize === '100'}
-                onClick={() => setSelect(FP_CE_OPT.KEEP_TARGETS_MODE, keepTargetsOn ? 'off' : 'on')}
-                className="mg-switch"
-              />
-            </div>
-
-            {keepTargetsOn && fpBatchSize === '10' && (
-              <div className="space-y-2 pt-1 border-t border-border/70">
-                <div className="mg-setting-row">
-                  <span className="mg-setting-label">满足全部后停止</span>
+                <div className="param-row">
+                  <span className="param-row__label">满破后推荐素材</span>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={keepAllStopOn}
+                    aria-checked={recMatOn}
                     disabled={isRunning}
-                    onClick={() =>
-                      setSelect(FP_CE_OPT.KEEP_ALL_STOP, keepAllStopOn ? 'off' : 'on')
-                    }
-                    className="mg-switch"
+                    onClick={() => setSelect(FP_CE_OPT.RECOMMENDED_MAT, recMatOn ? 'off' : 'on')}
+                    className="switch"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowKeepTargets((v) => !v)}
-                  className="text-[13px] text-accent hover:underline cursor-pointer"
-                >
-                  {showKeepTargets ? '收起保留目标' : '配置 5 组保留目标'}
-                </button>
-                {showKeepTargets && projectInterface?.option && (
-                  <div className="space-y-2">
-                    {[
-                      FP_CE_OPT.KEEP_TARGET_1,
-                      FP_CE_OPT.KEEP_TARGET_2,
-                      FP_CE_OPT.KEEP_TARGET_3,
-                      FP_CE_OPT.KEEP_TARGET_4,
-                      FP_CE_OPT.KEEP_TARGET_5,
-                    ].map((optKey) =>
-                      projectInterface.option?.[optKey] ? (
-                        <OptionEditor
-                          key={optKey}
-                          instanceId={instance.id}
-                          taskId={ceTask.id}
-                          optionKey={optKey}
-                          disabled={isRunning}
-                        />
-                      ) : null,
-                    )}
-                  </div>
-                )}
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {storeExpOn && (
-        <div className="mg-setting-group">
-          <div className="mg-section-title">存入范围</div>
-          <div className="mg-setting-row">
-            <span className="mg-setting-label">存入 4 星经验值卡</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={storeExp4On}
-              disabled={isRunning}
-              onClick={() => setSelect(FP_CE_OPT.STORE_EXP_4, storeExp4On ? 'off' : 'on')}
-              className="mg-switch"
-            />
-          </div>
-          <div className="mg-setting-row">
-            <span className="mg-setting-label">存入 5 星经验值卡</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={storeExp5On}
-              disabled={isRunning}
-              onClick={() => setSelect(FP_CE_OPT.STORE_EXP_5, storeExp5On ? 'off' : 'on')}
-              className="mg-switch"
-            />
-          </div>
-        </div>
-      )}
-
-      {autoSellOn && (
-        <div className="mg-setting-group">
-          <div className="mg-section-title">变还范围</div>
-          <div className="mg-setting-row">
-            <span className="mg-setting-label">变还 4 星经验值卡</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sellExp4On}
-              disabled={isRunning}
-              onClick={() => setSelect(FP_CE_OPT.SELL_EXP_4, sellExp4On ? 'off' : 'on')}
-              className="mg-switch"
-            />
-          </div>
-          <div className="mg-setting-row">
-            <span className="mg-setting-label">变还 5 星经验值卡</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sellExp5On}
-              disabled={isRunning}
-              onClick={() => setSelect(FP_CE_OPT.SELL_EXP_5, sellExp5On ? 'off' : 'on')}
-              className="mg-switch"
-            />
-          </div>
-        </div>
-      )}
-
-      {autoFeedOn && (
-        <div className="mg-setting-group" data-testid="fpce-feed-settings">
-          <div className="mg-section-title">从者升级目标</div>
-          <div className="space-y-2.5">
-            {/* 点击打开选人弹窗 */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="mg-setting-label">目标从者</span>
-                {catalogError && (
-                  <button
-                    type="button"
-                    data-testid="fpce-feed-catalog-retry"
-                    disabled={catalogLoading}
-                    onClick={() => void fetchCatalog(true)}
-                    className="text-[12px] text-accent hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${catalogLoading ? 'animate-spin' : ''}`} />
-                    <span>重试加载资料</span>
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                data-testid="fpce-feed-servant-btn"
-                disabled={isRunning}
-                onClick={() => setServantPickerOpen(true)}
-                className="w-full flex items-center gap-2.5 p-2 rounded-lg border border-border bg-bg-secondary/50 hover:bg-bg-hover/70 transition-colors text-left cursor-pointer disabled:opacity-50"
-              >
-                {feedServantInfo ? (
-                  <>
-                    <ServantFace
-                      id={feedServantInfo.id}
-                      name={feedServantInfo.name}
-                      region={region}
-                      size={40}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className="text-[13.5px] font-semibold text-text-primary truncate"
-                        data-testid="fpce-feed-servant-name"
-                      >
-                        {feedServantInfo.name}
-                      </div>
-                      <div
-                        className="text-[11.5px] text-text-muted truncate"
-                        data-testid="fpce-feed-servant-meta"
-                      >
-                        {feedServantInfo.rarity !== undefined ? `${feedServantInfo.rarity}★ · ` : ''}
-                        {getServantClassDisplay(feedServantInfo.className)} · ID {feedServantInfo.id}
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="w-10 h-10 rounded-md bg-bg-tertiary border border-dashed border-border flex items-center justify-center text-text-muted shrink-0">
-                      <UserRound className="w-5 h-5 opacity-60" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[13px] font-medium text-text-secondary">
-                        点击选择升级从者
-                      </div>
-                      <div className="text-[11.5px] text-text-muted">
-                        支持搜索名称、筛选职阶与星级
-                      </div>
-                    </div>
-                  </>
-                )}
-                <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-              </button>
-            </div>
-
-            {/* 目标等级直接输入 */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="fpce-feed-target-level" className="mg-setting-label">
-                  目标等级（1–120）
-                </label>
-                <input
-                  id="fpce-feed-target-level"
-                  data-testid="fpce-feed-target-level"
-                  type="text"
-                  inputMode="numeric"
-                  value={feedTargetLevel}
-                  disabled={isRunning}
-                  onChange={(e) =>
-                    setInput(FP_CE_OPT.FEED_TARGET_LEVEL, 'target_level', e.target.value)
-                  }
-                  placeholder="120"
-                  className={`mg-input h-8 w-24 text-center tabular-nums ${
-                    !feedLevelCheck.valid ? 'border-error focus:border-error' : ''
-                  }`}
-                />
-              </div>
-              {!feedLevelCheck.valid && (
-                <div className="text-[12px] text-error" data-testid="fpce-feed-level-error">
-                  {feedLevelCheck.error}
-                </div>
-              )}
-            </div>
-
-            {/* 仅测试从者选择（不抽取、不贩卖、不消耗素材） */}
-            <div className="pt-1 flex items-center justify-between gap-2">
-              <span className="text-[11.5px] text-text-muted">
-                先测定位，不喂卡不消耗素材
+          <div className="card card-pad" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="card-title">溢出经验卡处理</div>
+            <div className="param-row" style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                存入 5★ 经验卡
               </span>
               <button
                 type="button"
-                data-testid="fpce-test-servant-btn"
-                disabled={isRunning || !feedServantValid}
-                onClick={handleTestFeedServant}
-                className="mg-btn mg-btn--sm shrink-0"
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>仅测试从者选择</span>
-              </button>
+                role="switch"
+                aria-checked={storeExp5On}
+                disabled={isRunning}
+                onClick={toggleStore5}
+                className="switch"
+              />
+            </div>
+            <div className="param-row" style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                变还 4★ 经验卡
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sellExp4On}
+                disabled={isRunning}
+                onClick={() => toggleSellExp('4')}
+                className="switch"
+              />
+            </div>
+            <div className="param-row" style={{ paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+              <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                变还 5★ 经验卡
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sellExp5On}
+                disabled={isRunning}
+                onClick={() => toggleSellExp('5')}
+                className="switch"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* 右列：自动抽友情 + 保留对象 */}
+        <div className="ce-col">
+          <div className="card card-pad" data-testid="fpce-card-fp">
+            <div className="card-head">
+              <span className="card-title">自动抽友情</span>
+              <button
+                type="button"
+                role="switch"
+                data-testid="fpce-switch-fp"
+                aria-checked={autoFpOn}
+                disabled={isRunning}
+                onClick={() => {
+                  const next = !autoFpOn;
+                  setSelect(FP_CE_OPT.AUTO_FP, next ? 'on' : 'off');
+                  syncTaskEnabled({ autoFp: next });
+                }}
+                className="switch"
+              />
             </div>
 
-            {feedBlockingError && (
-              <div
-                className="flex items-start gap-2 p-2 rounded-lg border border-error/40 bg-error/10 text-error text-[12px]"
-                data-testid="fpce-feed-blocking-error"
-              >
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                <span>{feedBlockingError}</span>
+            {autoFpOn && (
+              <div className="ce-card-body">
+                <div className="param-row">
+                  <span className="param-row__label">每批抽数</span>
+                  <div className="seg">
+                    {(['10', '100'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        disabled={isRunning}
+                        onClick={() => handleBatchSizeChange(sz)}
+                        className={`seg__item${fpBatchSize === sz ? ' active' : ''}`}
+                      >
+                        {sz} 抽
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="param-row">
+                  <span className="param-row__label">寻池方向</span>
+                  <div className="seg">
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'left')}
+                      className={`seg__item${fpDirection === 'left' ? ' active' : ''}`}
+                    >
+                      向左
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'right')}
+                      className={`seg__item${fpDirection === 'right' ? ' active' : ''}`}
+                    >
+                      向右
+                    </button>
+                  </div>
+                </div>
+
+                <div className="param-row">
+                  <span className="param-row__label">最多批次</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="input input--num"
+                    style={{ width: 84 }}
+                    value={fpMaxBatches}
+                    disabled={isRunning}
+                    onChange={(e) =>
+                      setInput(FP_CE_OPT.FP_MAX_BATCHES, 'max_draw_batches', e.target.value)
+                    }
+                  />
+                </div>
+
+                <div className="param-row">
+                  <span className="param-row__label">保留友情点</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    className="input input--num"
+                    style={{ width: 96 }}
+                    value={fpReserve}
+                    disabled={isRunning}
+                    onChange={(e) =>
+                      setInput(FP_CE_OPT.FP_RESERVE, 'friend_points_reserve', e.target.value)
+                    }
+                  />
+                </div>
+
+                <div
+                  style={{
+                    marginTop: 4,
+                    paddingTop: 12,
+                    borderTop: '1px solid var(--border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div className="param-row">
+                    <span style={{ fontWeight: 600, color: 'var(--ink-1)' }}>保留对象</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={keepTargetsOn}
+                      disabled={isRunning || fpBatchSize === '100'}
+                      onClick={() => {
+                        const next = !keepTargetsOn;
+                        applyEdits({
+                          [FP_CE_OPT.KEEP_TARGETS_MODE]: {
+                            type: 'select',
+                            caseName: next ? 'on' : 'off',
+                          },
+                          ...(!next
+                            ? { [FP_CE_OPT.KEEP_ALL_STOP]: { type: 'select', caseName: 'off' } }
+                            : {}),
+                        });
+                      }}
+                      className="switch"
+                    />
+                  </div>
+
+                  {keepTargetsOn && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      <div className="keep-icon-strip">
+                        {keepTargets.map((target, idx) => {
+                          const card = cardLookup.get(`${target.kind}:${target.id}`);
+                          const title = card?.name ?? `${target.kind === 'servant' ? '从者' : '礼装'} ${target.id}`;
+                          const isCounted = target.mode === 'count';
+                          const draftVal = countDrafts[idx] ?? String(target.count || 1);
+
+                          return (
+                            <div
+                              key={`${target.kind}-${target.id}-${idx}`}
+                              className={`keep-tile${isCounted ? ' counted' : ''}`}
+                              title={title}
+                            >
+                              {!isRunning && (
+                                <button
+                                  type="button"
+                                  className="keep-tile__rm"
+                                  title="移除"
+                                  onClick={() => handleRemoveKeepTarget(idx)}
+                                >
+                                  ✕
+                                </button>
+                              )}
+
+                              <div className="keep-tile__art">
+                                <MaafgoAssetImg
+                                  kind={target.kind}
+                                  id={target.id}
+                                  alt={title}
+                                  region={region}
+                                  className="keep-tile__img"
+                                  fallback={<FallbackArt kind={target.kind} />}
+                                />
+                                <button
+                                  type="button"
+                                  className="keep-tile__open-pill"
+                                  title="展开指定份数"
+                                  disabled={isRunning}
+                                  onClick={() => handleToggleTargetMode(idx, 'count')}
+                                >
+                                  <svg viewBox="0 0 28 12" strokeWidth="1.85" aria-hidden="true">
+                                    <path d="M5.2 2.6C3.3 2.6 2 4.1 2 6s1.3 3.4 3.2 3.4c2 0 3.3-2.1 4.1-3.4.8-1.3 2.1-3.4 4.1-3.4 1.9 0 3.2 1.5 3.2 3.4s-1.3 3.4-3.2 3.4c-2 0-3.3-2.1-4.1-3.4-.8-1.3-2.1-3.4-4.1-3.4z" />
+                                    <path d="M21.5 3L25.5 6l-4 3" />
+                                  </svg>
+                                </button>
+                              </div>
+
+                              <div className="keep-tile__drawer">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  className="input keep-tile__drawer-input"
+                                  value={draftVal}
+                                  disabled={isRunning}
+                                  aria-label={`${title} 保留份数`}
+                                  onChange={(e) => handleTargetCountChange(idx, e.target.value)}
+                                  onBlur={() => handleTargetCountBlur(idx)}
+                                />
+                                <button
+                                  type="button"
+                                  className="keep-tile__close-btn"
+                                  title="收起（改为全部保留）"
+                                  disabled={isRunning}
+                                  onClick={() => handleToggleTargetMode(idx, 'all')}
+                                >
+                                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                                    <path d="M10 3.5L5.5 8l4.5 4.5" />
+                                  </svg>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {keepTargets.length < 5 && (
+                          <button
+                            type="button"
+                            className="keep-add-btn"
+                            title={`添加保留对象 (${keepTargets.length}/5)`}
+                            disabled={isRunning}
+                            onClick={() => {
+                              setPickerKind('servant');
+                              setPickerQuery('');
+                              setPickerOpen(true);
+                            }}
+                          >
+                            ＋
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        className="param-row"
+                        style={{ paddingTop: 6, borderTop: '1px dashed var(--border)' }}
+                      >
+                        <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                          保留对象全部满足后停止
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={keepAllStopOn}
+                          disabled={isRunning || !canUseStopWhenAllMet}
+                          onClick={() =>
+                            setSelect(FP_CE_OPT.KEEP_ALL_STOP, keepAllStopOn ? 'off' : 'on')
+                          }
+                          className="switch"
+                        />
+                      </div>
+
+                      {keepValidationError && (
+                        <div className="logistics-inline-error">{keepValidationError}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
         </div>
-      )}
+      </div>
 
-      <div className="mg-setting-group">
-        <div className="mg-section-title">全局限制</div>
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="mg-setting-label">QP 已满</span>
-            <div className="mg-seg">
+      {/* 白名单选卡弹窗 */}
+      {pickerOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="选择保留对象"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPickerOpen(false);
+          }}
+        >
+          <div className="modal modal--wide">
+            <div className="modal__head">
+              <strong style={{ fontSize: 15 }}>选择保留对象</strong>
               <button
                 type="button"
-                data-active={qpFullMode === 'stop'}
-                disabled={isRunning}
-                onClick={() => setSelect(FP_CE_OPT.QP_FULL, 'stop')}
-                className="mg-seg__item"
+                className="btn btn--sm btn--ghost"
+                aria-label="关闭"
+                onClick={() => setPickerOpen(false)}
               >
-                停止
+                ✕
               </button>
-              <button
-                type="button"
-                data-active={qpFullMode === 'continue'}
-                disabled={isRunning}
-                onClick={() => setSelect(FP_CE_OPT.QP_FULL, 'continue')}
-                className="mg-seg__item"
+            </div>
+            <div className="modal__body">
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                }}
               >
-                继续
+                <div className="seg">
+                  <button
+                    type="button"
+                    className={`seg__item${pickerKind === 'servant' ? ' active' : ''}`}
+                    onClick={() => setPickerKind('servant')}
+                  >
+                    从者 ({keepCatalog.servants.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg__item${pickerKind === 'equip' ? ' active' : ''}`}
+                    onClick={() => setPickerKind('equip')}
+                  >
+                    概念礼装 ({keepCatalog.equips.length})
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="搜索名称或 ID"
+                  style={{ flex: 1, minWidth: 180 }}
+                  value={pickerQuery}
+                  onChange={(e) => setPickerQuery(e.target.value)}
+                />
+              </div>
+
+              <div className="picker-grid">
+                {pickerList.length === 0 ? (
+                  <div
+                    style={{
+                      gridColumn: '1 / -1',
+                      textAlign: 'center',
+                      padding: '24px 0',
+                      fontSize: 12.5,
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    无匹配项
+                  </div>
+                ) : (
+                  pickerList.map((card) => {
+                    const alreadyPicked = keepTargets.some(
+                      (t) => t.kind === card.kind && t.id === card.id,
+                    );
+                    const subParts: string[] = [];
+                    if (card.rarity !== undefined) subParts.push(`${card.rarity}★`);
+                    if (card.className) subParts.push(card.className);
+                    subParts.push(`ID ${card.id}`);
+                    return (
+                      <button
+                        key={`${card.kind}-${card.id}`}
+                        type="button"
+                        className={`picker-item${alreadyPicked ? ' is-selected' : ''}`}
+                        onClick={() => handleAddKeepCard(card)}
+                      >
+                        <div className="picker-avatar">
+                          <MaafgoAssetImg
+                            kind={card.kind}
+                            id={card.id}
+                            alt={card.name}
+                            region={region}
+                            className="picker-avatar__img"
+                            fallback={<FallbackArt kind={card.kind} />}
+                          />
+                        </div>
+                        <div className="picker-item__meta">
+                          <div className="picker-item__name">{card.name}</div>
+                          <div className="picker-item__sub">{subParts.join(' · ')}</div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            <div className="modal__foot">
+              <button type="button" className="btn" onClick={() => setPickerOpen(false)}>
+                取消
               </button>
             </div>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="mg-setting-label">最多轮数</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={maxCycles}
-              disabled={isRunning}
-              onChange={(e) => setInput(FP_CE_OPT.MAX_CYCLES, 'max_cycles', e.target.value)}
-              className="mg-input h-8 w-24 text-center"
-            />
-          </div>
         </div>
-      </div>
+      )}
     </div>
-  ) : undefined;
+  );
 
-  const footer = (
-    <>
-      <div className="text-[13.5px] text-text-secondary">
-        {activeWorkflows.length > 0 ? (
-          <span>
-            本次操作：<strong className="text-text-primary">{activeWorkflows.join(' + ')}</strong>
-          </span>
-        ) : (
-          <span className="text-text-muted">未开启执行环节</span>
-        )}
+  if (embedded) {
+    return stageNode;
+  }
+
+  return (
+    <div className="armilla-logistics-root" data-armilla-scope="batch">
+      <div className="page-scroll">
+        <div className="page-container">{stageNode}</div>
       </div>
-
-      <div className="flex items-center gap-2 shrink-0">
-        {isRunning ? (
-          <button
-            type="button"
-            data-role="start-stop-button"
-            onClick={handleStartCe}
-            className="mg-btn mg-btn--danger"
-          >
-            <StopCircle className="w-4 h-4" />
-            <span>{isThisRunning ? '停止搓丸子' : '停止当前任务'}</span>
-          </button>
-        ) : (
+      <footer className="page-footer">
+        <div className="footer-left" />
+        <div>
           <button
             type="button"
             data-testid="fpce-start-btn"
             data-role="start-stop-button"
-            disabled={!canStartCe}
-            onClick={handleStartCe}
-            className="mg-btn mg-btn--primary"
+            disabled={!isRunning && !canStart}
+            onClick={handleStandaloneStartOrStop}
+            className={isRunning ? 'btn btn--stop' : 'btn btn--primary'}
           >
-            <Play className="w-4 h-4" />
-            <span>开始执行</span>
+            {isRunning ? '停止' : '开始执行'}
           </button>
-        )}
-      </div>
-    </>
-  );
-
-  return (
-    <>
-      <FeaturePageShell
-        testId="page-fp-ce"
-        title="友情与搓丸子"
-        main={mainContent}
-        rightSettings={rightSettings}
-        rightSettingsTitle="参数与限制"
-        footer={footer}
-      />
-      <ServantPickerModal
-        open={servantPickerOpen}
-        mode="single"
-        title="选择自动喂从者目标"
-        subtitle="单选确认后将写入「搓丸子-升级从者」，支持按名称、图鉴号、ID、职阶和星级查找"
-        catalog={catalog}
-        catalogLoading={catalogLoading}
-        catalogError={catalogError}
-        onRetryCatalog={() => void fetchCatalog(true)}
-        region={region}
-        allowedIds={expballServantMeta.allowedIds.size > 0 ? expballServantMeta.allowedIds : null}
-        fallbackEntries={expballServantMeta.fallbackEntries}
-        initialSelectedIds={feedServantId ? [feedServantId] : []}
-        allowClear
-        confirmLabel="确认选择"
-        onCancel={() => setServantPickerOpen(false)}
-        onConfirm={(ids) => {
-          const picked = ids[0];
-          setSelect(FP_CE_OPT.FEED_SERVANT, picked ? String(picked) : 'none');
-          setServantPickerOpen(false);
-        }}
-      />
-    </>
+        </div>
+      </footer>
+    </div>
   );
 }

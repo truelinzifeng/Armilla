@@ -1,36 +1,18 @@
+import '@/styles/armilla-farming.css';
 import { t } from 'i18next';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { selectArmillaPage, useAppStore } from '@/stores/appStore';
 import {
-  AlertTriangle,
-  CheckCircle2,
-  Copy,
-  Edit3,
-  Flame,
-  FolderOpen,
-  HelpCircle,
-  Play,
-  Plus,
-  RefreshCw,
-  Search,
-  StopCircle,
-  X,
-} from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
-import {
-  BOND_TEN_PLUS_LEVEL_OPTIONS,
-  ensureBackgroundGameDataRefresh,
-  formatFinaleReturnTarget,
   applyFarmingEdits,
+  ensureBackgroundGameDataRefresh,
   FARMING_OPT,
-  isLocalSchemeFilename,
-  FINALE_KNOWN_POINTS,
   FINALE_OPT,
-  FINALE_QUEST_ORDERS,
   FINALE_TASK_NAME,
   findActiveFarmingTask,
   findFinaleTask,
   formatBondRotationSlots,
-  formatSchemeMeta,
+  isLocalSchemeFilename,
   listBattleSchemes,
   loadBattleCatalog,
   openScreencapDir,
@@ -47,46 +29,51 @@ import {
   type FinalePointMode,
   type FinaleQuestOrder,
   type FinaleStartLocation,
-  type StrategyModeName,
-  type SupportModeName,
   type UnifiedBondNineAction,
   type UnifiedBondTenPlusAction,
 } from '@/services/maafgoFarmingService';
-import { farmingMetrics, formatFarmingProgressDisplay, rotationQueue, reorderVisible } from '@/utils/farmingProgressTracker';
-import { getCachedBugReportSnapshot, subscribeBugReportState } from '@/services/bugReportService';
+import {
+  formatFarmingProgressDisplay,
+  reorderVisible,
+  rotationQueue,
+} from '@/utils/farmingProgressTracker';
 import type { OptionValue } from '@/types/interface';
-import { OptionEditor, TaskOptionDraft } from '@/components/OptionEditor';
-import { FeaturePageShell } from './FeaturePageShell';
+import { ArmillaOrbit, ArmillaOrbitBackdrop, useArmillaOrbitRefs } from './ArmillaOrbit';
 import { BattleEditorEmbed } from './BattleEditorEmbed';
-import { FarmingConfirmModal } from './FarmingConfirmModal';
-import { ApplePopoverPicker, TeamPreviewStrip, TeapotToggle } from './MaafgoFarmingControls';
 import { BondCandidateAvatarGrid } from './BondRotationControls';
+import { FarmingConfirmModal } from './FarmingConfirmModal';
+import { FinaleConfigModal } from './FinaleConfigModal';
+import { ApplePopoverPicker, TeamPreviewStrip, TeapotToggle } from './MaafgoFarmingControls';
+import { SchemePaletteModal } from './SchemePaletteModal';
 import { ServantPickerModal } from './ServantPickerModal';
-import { toast } from 'sonner';
 
-const SLOT_OPTIONS = [
-  { key: 'slot1', label: '1' },
-  { key: 'slot2', label: '2' },
-  { key: 'slot3', label: '3' },
-  { key: 'slot4', label: '4' },
-  { key: 'slot5', label: '5' },
-  { key: 'slot6', label: '6' },
-] as const;
+const RECENT_SCHEMES_KEY = 'armilla_recent_schemes_v1';
 
-function formatModifiedTime(ms: number): string {
-  if (!ms) return '';
-  const d = new Date(ms);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${mm}-${dd} ${hh}:${mi}`;
+function loadRecentSchemes(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SCHEMES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
-function formatDuration(seconds: number) {
-  const pad = (n:number) => String(n).padStart(2,'0');
-  return (seconds >= 3600 ? Math.floor(seconds/3600) + ':' : '') +
-    pad(Math.floor(seconds / 60) % 60) + ':' + pad(seconds % 60);
+function saveRecentSchemes(list: string[]) {
+  try {
+    localStorage.setItem(RECENT_SCHEMES_KEY, JSON.stringify(list.slice(0, 12)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatHms(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function FarmingPage() {
@@ -98,32 +85,30 @@ export function FarmingPage() {
   const farmingConfirmOpen = useAppStore((s) => s.farmingConfirmOpen);
   const setFarmingConfirmOpen = useAppStore((s) => s.setFarmingConfirmOpen);
   const setBattleEditorDirty = useAppStore((s) => s.setBattleEditorDirty);
-  const farmingRunning = useAppStore(s =>
-    !s.runningFeaturePage || s.runningFeaturePage === 'farming' || s.runningFeatureKey === FINALE_TASK_NAME,
+  const armillaPage = useAppStore(selectArmillaPage);
+  const farmingRunning = useAppStore(
+    (s) =>
+      !s.runningFeaturePage ||
+      s.runningFeaturePage === 'farming' ||
+      s.runningFeatureKey === FINALE_TASK_NAME,
   );
   const farmingProgress = useAppStore((s) => s.farmingProgress);
-  const [activeStageLabel, setActiveStageLabel] = useState<string | null>(
-    () => getCachedBugReportSnapshot().activeStageLabel ?? null,
-  );
-  useEffect(() => {
-    return subscribeBugReportState((snap) => {
-      setActiveStageLabel(snap.activeStageLabel ?? null);
-    });
-  }, []);
   const farmingMode = useAppStore((s) => s.farmingMode);
   const setFarmingMode = useAppStore((s) => s.setFarmingMode);
   const finaleQuestOrderConfirmed = useAppStore((s) => s.finaleQuestOrderConfirmed);
   const setFinaleQuestOrderConfirmed = useAppStore((s) => s.setFinaleQuestOrderConfirmed);
-  const finaleSell5Confirmed = useAppStore((s) => s.finaleSell5Confirmed);
   const setFinaleSell5Confirmed = useAppStore((s) => s.setFinaleSell5Confirmed);
+  const finaleSell5Confirmed = useAppStore((s) => s.finaleSell5Confirmed);
   const finaleStartLocation = useAppStore((s) => s.finaleStartLocation);
   const setFinaleStartLocation = useAppStore((s) => s.setFinaleStartLocation);
 
-  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const { fieldRef, waveRef } = useArmillaOrbitRefs();
 
   const [schemes, setSchemes] = useState<BattleSchemeSummary[]>([]);
   const [loadingSchemes, setLoadingSchemes] = useState(false);
-  const [schemeQuery, setSchemeQuery] = useState('');
+  const [recentSchemes, setRecentSchemes] = useState<string[]>(() => loadRecentSchemes());
+  const [schemePaletteOpen, setSchemePaletteOpen] = useState(false);
+  const [finaleModalOpen, setFinaleModalOpen] = useState(false);
   const [editingTarget, setEditingTarget] = useState<{
     filename: string;
     displayName?: string;
@@ -131,21 +116,20 @@ export function FarmingPage() {
     returnToConfirm?: boolean;
   } | null>(null);
   const [bondPickerOpen, setBondPickerOpen] = useState(false);
-  const [bondHelpOpen, setBondHelpOpen] = useState(false);
   const [openingScreencapDir, setOpeningScreencapDir] = useState(false);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [linkedSlot, setLinkedSlot] = useState<number | null>(null);
 
-  const [queueOpen, setQueueOpen] = useState(true);
-  const [finaleOpen, setFinaleOpen] = useState(true);
-  const [battleOpen, setBattleOpen] = useState(false);
-  const schemeListRef = useRef<HTMLDivElement | null>(null);
+  const lastTenPlusActionRef = useRef<Exclude<UnifiedBondTenPlusAction, 'none'>>('stop');
+  const lastNineActionRef = useRef<Exclude<UnifiedBondNineAction, 'off'>>('rotate');
 
-  const hasFinaleTaskDef = Boolean(projectInterface?.task.some((t) => t.name === FINALE_TASK_NAME));
+  const hasFinaleTaskDef = Boolean(projectInterface?.task.some((item) => item.name === FINALE_TASK_NAME));
   const effectiveMode: FarmingRunMode =
     farmingMode === 'finale' && hasFinaleTaskDef ? 'finale' : 'normal';
   const farmingTask = findActiveFarmingTask(instance, effectiveMode);
+
   useEffect(() => {
     if (!instance || instance.isRunning || !farmingTask) return;
     const old = readFarmingState(farmingTask);
@@ -157,6 +141,7 @@ export function FarmingPage() {
       toast.info(t('farmingDesk.manual'), { id: 'manual-formation' });
     }
   }, [instance, farmingTask, setTaskOptionValue]);
+
   const preState = useMemo(() => readFarmingState(farmingTask), [farmingTask]);
   const matchedScheme = useMemo(
     () =>
@@ -170,6 +155,14 @@ export function FarmingPage() {
     () => readFarmingState(farmingTask, schemeBondRot),
     [farmingTask, schemeBondRot],
   );
+
+  if (state.bondPolicy.tenPlusAction !== 'none') {
+    lastTenPlusActionRef.current = state.bondPolicy.tenPlusAction;
+  }
+  if (state.bondPolicy.nineAction !== 'off') {
+    lastNineActionRef.current = state.bondPolicy.nineAction;
+  }
+
   const finaleState = useMemo(
     () =>
       effectiveMode === 'finale'
@@ -178,6 +171,7 @@ export function FarmingPage() {
             finaleQuestOrderConfirmed,
             finaleSell5Confirmed,
             finaleStartLocation,
+            projectInterface,
           )
         : undefined,
     [
@@ -186,8 +180,10 @@ export function FarmingPage() {
       finaleQuestOrderConfirmed,
       finaleSell5Confirmed,
       finaleStartLocation,
+      projectInterface,
     ],
   );
+
   const supportsFinaleInventory = useMemo(
     () => supportsFinaleFullBoxRecovery(projectInterface),
     [projectInterface],
@@ -244,7 +240,6 @@ export function FarmingPage() {
     ensureBackgroundGameDataRefresh(editorRegion);
   }, [loadSchemes, fetchCatalog, editorRegion]);
 
-  // 仅在存在重名方案时突出显示文件名以区分
   const duplicateNames = useMemo(() => {
     const counts = new Map<string, number>();
     for (const s of schemes) {
@@ -257,37 +252,60 @@ export function FarmingPage() {
     );
   }, [schemes]);
 
-  const filteredSchemes = useMemo(() => {
-    const q = schemeQuery.trim().toLowerCase();
-    if (!q) return schemes;
-    return schemes.filter(
-      (s) => s.displayName.toLowerCase().includes(q) || s.filename.toLowerCase().includes(q),
-    );
-  }, [schemes, schemeQuery]);
-
-  // 清空搜索或切回列表后自动定位当前选中方案
-  useEffect(() => {
-    if (schemeQuery.trim() || editingTarget || !state.schemeSource.trim()) return;
-    const container = schemeListRef.current;
-    if (!container) return;
-    const activeEl = container.querySelector('[data-selected="true"]');
-    if (activeEl && typeof (activeEl as HTMLElement).scrollIntoView === 'function') {
-      (activeEl as HTMLElement).scrollIntoView({ block: 'nearest' });
-    }
-  }, [schemeQuery, editingTarget, state.schemeSource, schemes.length]);
+  // 精选 Top 4 常用本地方案（当前选中始终排在可见位）
+  const quickSchemes = useMemo(() => {
+    const byFile = new Map(schemes.map((s) => [s.filename, s]));
+    const picked: BattleSchemeSummary[] = [];
+    const seen = new Set<string>();
+    const add = (s: BattleSchemeSummary | undefined | null) => {
+      if (!s || seen.has(s.filename) || picked.length >= 4) return;
+      seen.add(s.filename);
+      picked.push(s);
+    };
+    if (matchedScheme) add(matchedScheme);
+    for (const fn of recentSchemes) add(byFile.get(fn));
+    for (const s of schemes) add(s);
+    return picked;
+  }, [schemes, recentSchemes, matchedScheme]);
 
   const isRunning = Boolean(instance?.isRunning);
+  const isThisRunning = isRunning && farmingRunning;
+  const isPageActive = armillaPage === 'farming' && !editingTarget;
+
+  // 运行态实时计时器（HH:MM:SS）
+  const runStartMsRef = useRef<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    if (!isThisRunning) {
+      runStartMsRef.current = null;
+      setElapsedSec(0);
+      return;
+    }
+    if (runStartMsRef.current === null) {
+      runStartMsRef.current = Date.now();
+    }
+    const tick = () => {
+      if (runStartMsRef.current !== null) {
+        setElapsedSec(Math.floor((Date.now() - runStartMsRef.current) / 1000));
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [isThisRunning]);
 
   if (!instance || !farmingTask) {
     return (
-      <FeaturePageShell
-        title="重复刷取"
-        main={
-          <div className="mg-card p-6 text-center text-text-secondary">
-            当前配置缺少「芥雏子学姐连续代打」核心任务，请重新加载配置。
+      <section className="page" data-armilla-scope="farming" data-testid="farming-page">
+        <div className="page-scroll">
+          <div className="page-container">
+            <div className="card card-pad" style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
+              当前配置缺少「芥雏子学姐连续代打」核心任务，请重新加载配置。
+            </div>
           </div>
-        }
-      />
+        </div>
+      </section>
     );
   }
 
@@ -307,27 +325,36 @@ export function FarmingPage() {
       ),
     });
   };
+
   const setSwitch = (key: string, value: boolean) => write({ [key]: { type: 'switch', value } });
   const setSelect = (key: string, caseName: string) =>
     write({ [key]: { type: 'select', caseName } });
   const setInput = (key: string, field: string, value: string) =>
     write({ [key]: { type: 'input', values: { [field]: value } } });
-  const handleSelectScheme = (filename: string) =>
+
+  const rememberScheme = (filename: string) => {
+    setRecentSchemes((prev) => {
+      const next = [filename, ...prev.filter((x) => x !== filename)].slice(0, 12);
+      saveRecentSchemes(next);
+      return next;
+    });
+  };
+
+  const handleSelectScheme = (filename: string) => {
+    rememberScheme(filename);
     write({
       [FARMING_OPT.USE_CHALDEA]: { type: 'switch', value: true },
       [FARMING_OPT.FORMATION_MODE]: { type: 'select', caseName: '手动' },
       [FARMING_OPT.CHALDEA_SOURCE]: { type: 'input', values: { chaldea_import_source: filename } },
     });
-  const handleSetSupportMode = (mode: SupportModeName) =>
-    write({
-      [FARMING_OPT.SUPPORT_WITH_SCHEME]: { type: 'select', caseName: mode },
-      [FARMING_OPT.SUPPORT_FALLBACK]: { type: 'switch', value: false },
-    });
+  };
+
   const handleSetApple = (apple: AppleCaseName) =>
     write({
       [FARMING_OPT.APPLE]: { type: 'select', caseName: apple },
       [FARMING_OPT.APPLE_FALLBACK]: { type: 'switch', value: false },
     });
+
   const handleSetTeapot = (on: boolean) => setSelect(FARMING_OPT.TEAPOT, on ? 'Yes' : 'No');
 
   const handleEditorSaved = async (info: { filename: string; hash: string; isCreate: boolean }) => {
@@ -372,14 +399,13 @@ export function FarmingPage() {
       }
       let finaleTask = findFinaleTask(instance);
       if (!finaleTask) {
-        const finaleDef = projectInterface?.task.find((t) => t.name === FINALE_TASK_NAME);
+        const finaleDef = projectInterface?.task.find((item) => item.name === FINALE_TASK_NAME);
         if (finaleDef) {
           addTaskToInstance(instance.id, finaleDef);
         }
         finaleTask = findFinaleTask(useAppStore.getState().getActiveInstance());
       }
       if (finaleTask) {
-        // 柱子战固定走原生自动战斗，保留用户此前明确确认的星级与点位选择（绝不偷偷清掉 5★）
         setTaskOptionValue(instance.id, finaleTask.id, FINALE_OPT.BATTLE_MODE, {
           type: 'select',
           caseName: 'native',
@@ -393,9 +419,21 @@ export function FarmingPage() {
     if (!farmingTask || effectiveMode !== 'finale') return;
     setSelect(FINALE_OPT.BATTLE_MODE, 'native');
     setSelect(FINALE_OPT.INVENTORY_FULL, enabled ? 'sell' : 'off');
-    // 默认 QP 满停止；不覆盖用户已确认的 3★/4★/5★ 选择
     if (enabled && !(FINALE_OPT.QP_FULL in (farmingTask.optionValues ?? {}))) {
       setSwitch(FINALE_OPT.QP_FULL, false);
+    }
+  };
+
+  const handleToggleFinaleStar = (star: 3 | 4 | 5) => {
+    if (!finaleState) return;
+    if (star === 3) {
+      setSwitch(FINALE_OPT.SELL_3, !finaleState.sell3);
+    } else if (star === 4) {
+      setSwitch(FINALE_OPT.SELL_4, !finaleState.sell4);
+    } else {
+      const nextVal = !finaleState.sell5;
+      setSwitch(FINALE_OPT.SELL_5, nextVal);
+      setFinaleSell5Confirmed(true);
     }
   };
 
@@ -411,20 +449,19 @@ export function FarmingPage() {
     });
     if (validationErr) {
       toast.error(validationErr);
-      if (finaleState) setFinaleOpen(true);
+      if (effectiveMode === 'finale') {
+        setFinaleModalOpen(true);
+      }
       return;
     }
     setFarmingConfirmOpen(true);
   };
 
-  const sameMode = !farmingProgress.supplies?.taskName || farmingProgress.supplies.taskName === farmingTask.taskName;
-  const tracking = isRunning && farmingRunning && !!farmingProgress.runId && !farmingProgress.ended;
+  const sameMode =
+    !farmingProgress.supplies?.taskName ||
+    farmingProgress.supplies.taskName === farmingTask.taskName;
+  const tracking = isThisRunning && !!farmingProgress.runId && !farmingProgress.ended;
   const supplies = (tracking && farmingProgress.supplies) || state;
-  const stats = farmingMetrics(farmingProgress);
-  const finished = !!farmingProgress.runId && !tracking && (!isRunning || farmingProgress.ended);
-  const previous = finished && (!sameMode || farmingProgress.targetCount !== Number(state.battleCount));
-  const stage = activeStageLabel || t('runProgress.' + (stats.left === 0 ? 'finished' : farmingProgress.phase ?? 'preparing'),
-    {count: (farmingProgress.completedCount ?? 0) + 1});
 
   const configuredTotal = Number.parseInt(state.battleCount.trim(), 10);
   const progressDisplay = formatFarmingProgressDisplay(
@@ -432,6 +469,10 @@ export function FarmingPage() {
     Number.isFinite(configuredTotal) && configuredTotal >= 1 ? configuredTotal : 1,
     tracking,
   );
+  const progressPct =
+    progressDisplay.totalCount > 0
+      ? Math.min(100, Math.round(((farmingProgress.completedCount ?? 0) / progressDisplay.totalCount) * 100))
+      : 0;
 
   const samePlan = sameMode && farmingProgress.supplies?.schemeSource === state.schemeSource;
   const runPolicy = samePlan ? farmingProgress.supplies?.bondPolicy : undefined;
@@ -442,57 +483,56 @@ export function FarmingPage() {
   const readLiveBondPolicy = () => {
     const liveInst = useAppStore.getState().getActiveInstance();
     const liveTask = findActiveFarmingTask(liveInst, effectiveMode);
-    // Preserve original selections when a particular formation has support/empty slots.
     return readFarmingState(liveTask, schemeBondRot && { ...schemeBondRot, ownSlots: undefined })
       .bondPolicy;
   };
 
+  // T8：出站 tenPlusLevels 恒为 []
   const syncLegacyBondSwitches = (
     nextTenAction: UnifiedBondTenPlusAction,
     nextTenSlots: number[],
-    nextTenLevels: number[],
     nextNineAction: UnifiedBondNineAction,
     nextNineSlots: number[],
     nextRotSource: 'inherit' | 'custom',
   ) => {
     const edits: Record<string, OptionValue> = {};
-    const setSelect = (key: string, caseName: string) =>
+    const putSelect = (key: string, caseName: string) =>
       (edits[key] = { type: 'select', caseName });
-    const setInput = (key: string, field: string, value: string) =>
+    const putInput = (key: string, field: string, value: string) =>
       (edits[key] = { type: 'input', values: { [field]: value } });
-    const setSwitch = (key: string, value: boolean) => (edits[key] = { type: 'switch', value });
-    const setCheckbox = (key: string, caseNames: string[]) =>
+    const putSwitch = (key: string, value: boolean) => (edits[key] = { type: 'switch', value });
+    const putCheckbox = (key: string, caseNames: string[]) =>
       (edits[key] = { type: 'checkbox', caseNames });
-    setSelect(FARMING_OPT.BOND_TEN_PLUS_ACTION, nextTenAction);
-    setCheckbox(
+
+    putSelect(FARMING_OPT.BOND_TEN_PLUS_ACTION, nextTenAction);
+    putCheckbox(
       FARMING_OPT.BOND_TEN_PLUS_SLOTS,
       nextTenSlots.map((n) => `slot${n}`),
     );
-    setInput(FARMING_OPT.BOND_TEN_PLUS_LEVELS, 'ten_plus_levels', nextTenLevels.join(','));
-    setSelect(FARMING_OPT.BOND_NINE_ACTION, nextNineAction);
-    setCheckbox(
+    putInput(FARMING_OPT.BOND_TEN_PLUS_LEVELS, 'ten_plus_levels', '');
+    putSelect(FARMING_OPT.BOND_NINE_ACTION, nextNineAction);
+    putCheckbox(
       FARMING_OPT.BOND_NINE_UNIFIED_SLOTS,
       nextNineSlots.map((n) => `slot${n}`),
     );
 
-    // 同步写入兼容旧键，确保确认弹窗、旧选项读取器与出站 pipeline_override 完全一致
-    setSwitch(FARMING_OPT.BOND_FLAME, nextTenAction === 'flame');
+    putSwitch(FARMING_OPT.BOND_FLAME, nextTenAction === 'flame');
     if (nextTenAction === 'flame') {
-      setCheckbox(
+      putCheckbox(
         FARMING_OPT.BOND_FLAME_SLOTS,
         nextTenSlots.map((n) => `slot${n}`),
       );
     }
-    setSwitch(FARMING_OPT.BOND_MAX_STOP, nextTenAction === 'stop');
+    putSwitch(FARMING_OPT.BOND_MAX_STOP, nextTenAction === 'stop');
     if (nextTenAction === 'stop') {
-      setCheckbox(
+      putCheckbox(
         FARMING_OPT.BOND_MAX_SLOTS,
         nextTenSlots.map((n) => `slot${n}`),
       );
     }
-    setSwitch(FARMING_OPT.BOND_NINE_STOP, nextNineAction === 'stop');
+    putSwitch(FARMING_OPT.BOND_NINE_STOP, nextNineAction === 'stop');
     if (nextNineAction === 'stop') {
-      setCheckbox(
+      putCheckbox(
         FARMING_OPT.BOND_NINE_SLOTS,
         nextNineSlots.map((n) => `slot${n}`),
       );
@@ -500,39 +540,35 @@ export function FarmingPage() {
 
     const needsRot = nextTenAction === 'rotate' || nextNineAction === 'rotate';
     if (!needsRot) {
-      setSelect(FARMING_OPT.BOND_ROTATION, 'off');
-      setCheckbox(FARMING_OPT.BOND_ROTATION_TRIGGERS, []);
-      setInput(FARMING_OPT.BOND_ROTATION_LEVELS, 'bond_rotation_levels', '');
+      putSelect(FARMING_OPT.BOND_ROTATION, 'off');
+      putCheckbox(FARMING_OPT.BOND_ROTATION_TRIGGERS, []);
+      putInput(FARMING_OPT.BOND_ROTATION_LEVELS, 'bond_rotation_levels', '');
     } else {
-      setSelect(FARMING_OPT.BOND_ROTATION, nextRotSource);
+      putSelect(FARMING_OPT.BOND_ROTATION, nextRotSource);
       const triggers: string[] = [];
-      if (nextTenAction === 'rotate' && nextTenLevels.length === 0) triggers.push('max');
+      if (nextTenAction === 'rotate') triggers.push('max');
       if (nextNineAction === 'rotate') triggers.push('nine');
-      const levels = Array.from(
-        new Set<number>([
-          ...(nextNineAction === 'rotate' ? [9] : []),
-          ...(nextTenAction === 'rotate' ? nextTenLevels : []),
-        ]),
-      ).sort((a, b) => a - b);
-      // 旧键仅用于兼容单条规则，不能从并集反推用户授权。
+      const levels: number[] = nextNineAction === 'rotate' ? [9] : [];
       const rotSlots = nextTenAction === 'rotate' ? nextTenSlots : nextNineSlots;
-      setCheckbox(FARMING_OPT.BOND_ROTATION_TRIGGERS, triggers);
-      setInput(FARMING_OPT.BOND_ROTATION_LEVELS, 'bond_rotation_levels', levels.join(','));
-      setCheckbox(
+      putCheckbox(FARMING_OPT.BOND_ROTATION_TRIGGERS, triggers);
+      putInput(FARMING_OPT.BOND_ROTATION_LEVELS, 'bond_rotation_levels', levels.join(','));
+      putCheckbox(
         FARMING_OPT.BOND_ROTATION_SLOTS,
         rotSlots.map((n) => `slot${n}`),
       );
     }
-    if (nextTenAction === 'rotate')
-      setCheckbox(
+    if (nextTenAction === 'rotate') {
+      putCheckbox(
         FARMING_OPT.BOND_FRONT_TEN,
         nextTenSlots.filter((n) => n <= 3).map((n) => 'slot' + n),
       );
-    if (nextNineAction === 'rotate')
-      setCheckbox(
+    }
+    if (nextNineAction === 'rotate') {
+      putCheckbox(
         FARMING_OPT.BOND_FRONT_NINE,
         nextNineSlots.filter((n) => n <= 3).map((n) => 'slot' + n),
       );
+    }
     write(edits);
   };
 
@@ -547,52 +583,21 @@ export function FarmingPage() {
         nextSlots = back.length ? back : [4, 5, 6];
       }
     } else if (nextAction === 'flame') {
-      // 喂梦火绝不自动全选号位；若此前已有明确勾选则保留，否则让用户显式勾选
       nextSlots = state.bondFlameSlots
         .map((s) => Number(s.replace(/^slot/, '')))
         .filter((n) => Number.isInteger(n) && n >= 1 && n <= 6);
     }
-    const nextLevels =
-      nextAction === 'flame'
-        ? live.tenPlusLevels.filter((lv) => lv >= 10 && lv <= 14)
-        : live.tenPlusLevels;
     const nextRotSource =
       nextAction === 'rotate' && !schemeBondRot?.enabled ? 'custom' : live.rotationSource;
-    syncLegacyBondSwitches(
-      nextAction,
-      nextSlots,
-      nextLevels,
-      live.nineAction,
-      live.nineSlots,
-      nextRotSource,
-    );
+    syncLegacyBondSwitches(nextAction, nextSlots, live.nineAction, live.nineSlots, nextRotSource);
   };
 
-  const handleToggleTenPlusLevel = (lv: number) => {
-    const live = readLiveBondPolicy();
-    const nextLevels = live.tenPlusLevels.includes(lv)
-      ? live.tenPlusLevels.filter((x) => x !== lv)
-      : [...live.tenPlusLevels, lv].sort((a, b) => a - b);
-    syncLegacyBondSwitches(
-      live.tenPlusAction,
-      live.tenPlusSlots,
-      nextLevels,
-      live.nineAction,
-      live.nineSlots,
-      live.rotationSource,
-    );
-  };
-
-  const handleClearTenPlusLevels = () => {
-    const live = readLiveBondPolicy();
-    syncLegacyBondSwitches(
-      live.tenPlusAction,
-      live.tenPlusSlots,
-      [],
-      live.nineAction,
-      live.nineSlots,
-      live.rotationSource,
-    );
+  const handleToggleTenPlusSwitch = () => {
+    if (bondPolicy.tenPlusAction === 'none' || bondPolicy.hasLegacyConflict) {
+      handleSelectTenPlusAction(lastTenPlusActionRef.current);
+    } else {
+      handleSelectTenPlusAction('none');
+    }
   };
 
   const handleToggleTenPlusSlot = (slotNum: number) => {
@@ -612,7 +617,6 @@ export function FarmingPage() {
     syncLegacyBondSwitches(
       live.tenPlusAction,
       nextSlots,
-      live.tenPlusLevels,
       live.nineAction,
       live.nineSlots,
       live.rotationSource,
@@ -635,11 +639,18 @@ export function FarmingPage() {
     syncLegacyBondSwitches(
       live.tenPlusAction,
       live.tenPlusSlots,
-      live.tenPlusLevels,
       nextAction,
       nextSlots,
       nextRotSource,
     );
+  };
+
+  const handleToggleNineSwitch = () => {
+    if (bondPolicy.nineAction === 'off') {
+      handleSelectNineAction(lastNineActionRef.current);
+    } else {
+      handleSelectNineAction('off');
+    }
   };
 
   const handleToggleNineSlot = (slotNum: number) => {
@@ -659,7 +670,6 @@ export function FarmingPage() {
     syncLegacyBondSwitches(
       live.tenPlusAction,
       live.tenPlusSlots,
-      live.tenPlusLevels,
       live.nineAction,
       nextSlots,
       live.rotationSource,
@@ -671,7 +681,6 @@ export function FarmingPage() {
     syncLegacyBondSwitches(
       live.tenPlusAction,
       live.tenPlusSlots,
-      live.tenPlusLevels,
       live.nineAction,
       live.nineSlots,
       nextSource,
@@ -705,7 +714,6 @@ export function FarmingPage() {
     syncLegacyBondSwitches(
       live.tenPlusAction,
       live.tenPlusSlots,
-      live.tenPlusLevels,
       live.nineAction,
       live.nineSlots,
       'custom',
@@ -732,1205 +740,637 @@ export function FarmingPage() {
     setEditingTarget({ filename: scheme.filename, displayName: label, tab: 'team' });
   };
 
-  const needsBackupQueue =
-    !!rotation || bondPolicy.tenPlusAction === 'rotate' || bondPolicy.nineAction === 'rotate';
+  const renderSlotLine = (ten: boolean) => {
+    const activeSlots = ten ? bondPolicy.tenPlusSlots : bondPolicy.nineSlots;
+    const isFlame = ten && bondPolicy.tenPlusAction === 'flame';
 
-  const slotButtons = (ten: boolean) => (
-    <div className="grid grid-cols-6 gap-1">
-      {SLOT_OPTIONS.map(({ key, label }, idx) => {
-        const n = idx + 1;
-        const slot = matchedScheme?.slots?.[idx];
-        const reason = slot?.isSupport
-          ? t('farmingDesk.support')
-          : slot && !slot.svtId
-            ? t('farmingDesk.empty')
-            : '';
-        return (
-          <button
-            key={key}
-            type="button"
-            data-testid={`bond-${ten ? 'ten' : 'nine'}-slot-${n}`}
-            disabled={isRunning || !!reason}
-            title={reason}
-            data-active={(ten ? bondPolicy.tenPlusSlots : bondPolicy.nineSlots).includes(n)}
-            onClick={() => (ten ? handleToggleTenPlusSlot(n) : handleToggleNineSlot(n))}
-            className="mg-slot-chip !min-w-0 !px-0.5 flex-col disabled:opacity-50"
-          >
-            {label}
-            {reason && <small className="text-[10px]">{reason}</small>}
-          </button>
-        );
-      })}
-    </div>
-  );
-  const bondUnifiedSection = (
-    <div className="mg-setting-group" data-testid="farming-bond-section">
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="mg-section-title !mb-0">羁绊达成处理</span>
-          <button
-            type="button"
-            data-testid="bond-policy-help-btn"
-            aria-label="查看羁绊达成与留图规则"
-            aria-expanded={bondHelpOpen}
-            onClick={() => setBondHelpOpen((v) => !v)}
-            className="p-0.5 rounded text-text-muted hover:text-text-primary hover:bg-bg-hover cursor-pointer transition-colors"
-            title="查看羁绊达成与留图规则"
-          >
-            <HelpCircle className="w-3.5 h-3.5" />
-          </button>
-        </div>
+    const renderBtn = (n: number) => {
+      const slot = matchedScheme?.slots?.[n - 1];
+      const isSupport = Boolean(slot?.isSupport);
+      const isEmpty = Boolean(slot && !slot.svtId && !slot.isSupport);
+      const disabledReason = isSupport ? '助战' : isEmpty ? '空位' : '';
+      const active = !disabledReason && activeSlots.includes(n);
+      const isLinked = linkedSlot === n;
 
+      return (
         <button
+          key={n}
           type="button"
-          data-testid="bond-open-screencap-btn"
-          disabled={openingScreencapDir}
-          onClick={() => void handleOpenScreencapDir()}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-hover border border-border/80 cursor-pointer transition-colors shrink-0 disabled:opacity-50"
-          title="在系统文件管理器中打开羁绊达成截图目录（debug/screencap/）"
+          data-testid={`bond-${ten ? 'ten' : 'nine'}-slot-${n}`}
+          data-active={active}
+          disabled={isRunning || Boolean(disabledReason)}
+          title={disabledReason || `${n} 号位`}
+          onMouseEnter={() => !disabledReason && setLinkedSlot(n)}
+          onMouseLeave={() => setLinkedSlot(null)}
+          onClick={() => (ten ? handleToggleTenPlusSlot(n) : handleToggleNineSlot(n))}
+          className={`slot-btn${active ? ' active' : ''}${isLinked ? ' linked' : ''}`}
         >
-          <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-          <span>打开截图文件夹</span>
+          {disabledReason || String(n)}
         </button>
+      );
+    };
+
+    return (
+      <div className={`slot-line-6${isFlame ? ' armilla-slots--flame is-flame' : ''}`}>
+        {renderBtn(1)}
+        {renderBtn(2)}
+        {renderBtn(3)}
+        <span className="slot-line-6__gap" aria-hidden="true" />
+        {renderBtn(4)}
+        {renderBtn(5)}
+        {renderBtn(6)}
       </div>
+    );
+  };
 
-      {bondHelpOpen && (
-        <div
-          data-testid="bond-policy-help-popover"
-          className="rounded-lg border border-border bg-bg-tertiary/70 p-2.5 mb-2.5 text-[11.5px] text-text-secondary leading-relaxed space-y-1"
-          role="note"
-        >
-          <p>
-            <strong className="text-text-primary">自动留图：</strong>刚升至 10–15 级一律先保存 1
-            张达成截图到 <code>debug/screencap/</code>（末场与仅留图同样保存）；刚升至 9
-            级不保存纪念截图。
-          </p>
-          <p>
-            <strong className="text-text-primary">互斥策略：</strong>10 级及以上在「仅留图 / 喂梦火
-            / 换人 / 停止」中单选，指定等级筛选只限制额外动作，不限制留图；9 级规则独立生效。
-          </p>
-          <p>
-            <strong className="text-text-primary">停止与梦火：</strong>
-            选「停止」时先核对授权号位，命中后停机，已赢本场仍计入完成场数；选「喂梦火」仅对授权自有号位每次喂
-            1 个普通梦火并核实上限 +1，无需开启换人或填写名单。
-          </p>
-        </div>
-      )}
+  // 层二：独立 Chaldea 编队编辑器
+  if (editingTarget) {
+    return (
+      <section className="page" data-armilla-scope="farming" data-testid="farming-page">
+        <BattleEditorEmbed
+          targetFilename={editingTarget.filename}
+          targetDisplayName={editingTarget.displayName}
+          initialTab={editingTarget.tab}
+          isRunning={isRunning}
+          onStopRunning={handleStopRunning}
+          region={editorRegion}
+          onSaved={(info) => void handleEditorSaved(info)}
+          onClose={handleCloseEditor}
+        />
+      </section>
+    );
+  }
 
-      <div className="space-y-3">
-        {bondPolicy.hasLegacyConflict && (
-          <div
-            className="rounded-md border border-warning/50 bg-warning/10 p-2.5 space-y-1.5 text-[12px] text-warning leading-snug"
-            data-testid="bond-legacy-conflict"
-          >
-            <div className="flex items-start gap-1.5 font-medium">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>检测到旧配置存在互斥冲突</span>
-            </div>
-            {bondPolicy.legacyConflictReasons.map((msg, i) => (
-              <div key={i}>{msg}</div>
-            ))}
-          </div>
-        )}
+  const tenPlusEnabled = bondPolicy.tenPlusAction !== 'none' && !bondPolicy.hasLegacyConflict;
+  const nineEnabled = bondPolicy.nineAction !== 'off';
+  const rotationActive =
+    bondPolicy.tenPlusAction === 'rotate' || bondPolicy.nineAction === 'rotate';
 
-        {/* 1. 10 级及以上互斥策略（自动留图） */}
-        <div className="space-y-2" data-testid="bond-ten-plus-block">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-text-secondary">10 级及以上</span>
-            <span className="text-[11px] text-text-muted">均自动留图</span>
-          </div>
+  return (
+    <>
+      <section
+        className={`page${isThisRunning ? ' is-running' : ''}`}
+        data-armilla-scope="farming"
+        data-testid="farming-page"
+      >
+        <div className="page-scroll">
+          <div className="page-container page-container--wide">
+            {/* 底层极淡星盘基准线 + 开机 3 环脉冲波 + 4 层全画布展翼外轨（z-index: 0） */}
+            <ArmillaOrbitBackdrop fieldRef={fieldRef} waveRef={waveRef} />
 
-          <div
-            className="mg-seg mg-seg--full mg-seg--cols-4"
-            role="radiogroup"
-            aria-label="10 级及以上达成后动作"
-          >
-            {(
-              [
-                { value: 'none', label: '仅留图' },
-                { value: 'flame', label: '喂梦火' },
-                { value: 'rotate', label: '换人' },
-                { value: 'stop', label: '停止' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                data-testid={`bond-ten-plus-${opt.value}`}
-                data-active={
-                  !bondPolicy.hasLegacyConflict && bondPolicy.tenPlusAction === opt.value
-                }
-                disabled={isRunning}
-                onClick={() => handleSelectTenPlusAction(opt.value)}
-                className="mg-seg__item text-[12px]"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+            <div className="farm-astrolabe">
+              {/* ==================== 左翼：本地方案 + 6 人 1:1 头像框 + 备选换上场 ==================== */}
+              <div className="farm-wing">
+                <div className="scheme-hub" data-testid="active-scheme-card">
+                  <div className="scheme-hub__picker">
+                    <div className="scheme-toolbar">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="card-title">本地方案</span>
+                        <span className="badge">{schemes.length}</span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {matchedScheme && !matchedScheme.parseError && (
+                          <button
+                            type="button"
+                            data-testid="edit-selected-scheme-btn"
+                            className="btn btn--sm"
+                            onClick={() => openMatchedSchemeInEditor(matchedScheme)}
+                          >
+                            编辑
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="new-scheme-btn"
+                          className="btn btn--sm btn--ghost"
+                          style={{ padding: '0 7px' }}
+                          title="新建方案"
+                          onClick={() =>
+                            setEditingTarget({ filename: '__new__', displayName: '新建编队方案' })
+                          }
+                        >
+                          ＋
+                        </button>
+                      </div>
+                    </div>
 
-          {bondPolicy.tenPlusAction !== 'none' && !bondPolicy.hasLegacyConflict && (
-            <div className="space-y-2 pt-0.5">
-              {/* 号位选择 */}
-              <div className="space-y-1">
-                <div className="text-[11.5px] text-text-secondary">
-                  {bondPolicy.tenPlusAction === 'flame'
-                    ? '授权喂梦火号位（自有）'
-                    : bondPolicy.tenPlusAction === 'rotate'
-                      ? '参与换人号位'
-                      : '监控停止号位'}
+                    <div className="scheme-quick-bar">
+                      <div className="scheme-quick-list">
+                        {quickSchemes.length === 0 ? (
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            暂无本地方案
+                          </span>
+                        ) : (
+                          quickSchemes.map((scheme) => {
+                            const active =
+                              state.useScheme && state.schemeSource.trim() === scheme.filename;
+                            const label = duplicateNames.has(scheme.displayName)
+                              ? `${scheme.displayName} (${scheme.filename})`
+                              : scheme.displayName;
+                            return (
+                              <button
+                                key={scheme.filename}
+                                type="button"
+                                data-testid={`scheme-quick-${scheme.filename}`}
+                                data-selected={active ? 'true' : 'false'}
+                                disabled={isRunning}
+                                title={label}
+                                onClick={() => handleSelectScheme(scheme.filename)}
+                                className={`scheme-chip${active ? ' active' : ''}`}
+                              >
+                                <span>{scheme.displayName}</span>
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="scheme-palette-open-btn"
+                        className="scheme-more-btn"
+                        title="搜索并切换全部方案"
+                        onClick={() => setSchemePaletteOpen(true)}
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true">
+                          <circle cx="7" cy="7" r="4.8" />
+                          <path d="M11 11l3.2 3.2" />
+                        </svg>
+                        <span>全部</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 层一 6 人 1:1 正方形头像框（T7 统一标 助战，T9 不传 replacements） */}
+                  <div className="scheme-hub__team">
+                    {matchedScheme?.parseError ? (
+                      <div className="notice--warn">
+                        <span>▲</span>
+                        <span>方案文件损坏：{matchedScheme.parseError}</span>
+                      </div>
+                    ) : matchedScheme ? (
+                      <TeamPreviewStrip
+                        scheme={matchedScheme}
+                        linkedSlot={linkedSlot}
+                        onHoverSlot={setLinkedSlot}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: 'var(--text-muted)',
+                          textAlign: 'center',
+                          padding: '14px 0',
+                        }}
+                      >
+                        {t('farmingDesk.select')}
+                      </div>
+                    )}
+                  </div>
                 </div>
-                {slotButtons(true)}
-              </div>
 
-              {/* 可选指定等级筛选（仅限制额外动作，绝不限制 10–15 级留图） */}
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] text-text-secondary">指定等级筛选（可选）</span>
-                  {bondPolicy.tenPlusLevels.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={isRunning}
-                      onClick={handleClearTenPlusLevels}
-                      className="text-[11px] text-accent hover:underline cursor-pointer"
-                    >
-                      恢复全部
-                    </button>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 flex-wrap">
-                  {(bondPolicy.tenPlusAction === 'flame'
-                    ? ([10, 11, 12, 13, 14] as const)
-                    : BOND_TEN_PLUS_LEVEL_OPTIONS
-                  ).map((lv) => (
-                    <button
-                      key={lv}
-                      type="button"
-                      data-testid={`bond-ten-level-${lv}`}
-                      data-active={bondPolicy.tenPlusLevels.includes(lv)}
-                      disabled={isRunning}
-                      onClick={() => handleToggleTenPlusLevel(lv)}
-                      className="mg-slot-chip !min-w-[36px] !px-1.5 text-[11.5px]"
-                    >
-                      {lv}级
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {bondPolicy.tenPlusAction === 'flame' && (
+                {/* 备选换上场（T9 持久化剥除，无旧已上场折栏） */}
                 <div
-                  className="flex items-start gap-1.5 rounded-lg border border-warning/40 bg-warning/10 p-2 text-[11.5px] text-warning leading-snug"
-                  data-testid="bond-flame-notice"
+                  className={`bench-card${rotationActive ? '' : ' bench-card--idle'}`}
+                  data-testid="bond-backup-queue-section"
                 >
-                  <Flame className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                  <span>
-                    {t('farmingDesk.flame')} · {formatBondRotationSlots(bondPolicy.tenPlusSlots)}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+                  <div className="card-head">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <span className="card-title">备选换上场</span>
+                      <span className="badge">{queue.visible.length}</span>
+                    </div>
+                    <div className="seg" role="radiogroup" aria-label="备选换上场名单来源">
+                      <button
+                        type="button"
+                        data-testid="bond-rot-mode-inherit"
+                        data-active={bondPolicy.rotationSource === 'inherit'}
+                        disabled={isRunning}
+                        onClick={() => handleSetRotationSource('inherit')}
+                        className={`seg__item${bondPolicy.rotationSource === 'inherit' ? ' active' : ''}`}
+                        style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+                      >
+                        方案
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="bond-rot-mode-custom"
+                        data-active={bondPolicy.rotationSource === 'custom'}
+                        disabled={isRunning}
+                        onClick={() => handleSetRotationSource('custom')}
+                        className={`seg__item${bondPolicy.rotationSource === 'custom' ? ' active' : ''}`}
+                        style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+                      >
+                        自定义
+                      </button>
+                    </div>
+                  </div>
 
-        {/* 2. 升至 9 级独立配置（不留纪念图，可与 10+ 策略并存） */}
-        <div className="space-y-2 pt-2.5 border-t border-border/80" data-testid="bond-nine-block">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] font-medium text-text-secondary">升至 9 级</span>
-            <span className="text-[11px] text-text-muted">不留纪念图</span>
-          </div>
-          <div
-            className="mg-seg mg-seg--full mg-seg--cols-3"
-            role="radiogroup"
-            aria-label="升至 9 级处理方式"
-          >
-            {(
-              [
-                { value: 'off', label: '不处理' },
-                { value: 'rotate', label: '9 级换人' },
-                { value: 'stop', label: '9 级停止' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                data-testid={`bond-nine-${opt.value}`}
-                data-active={bondPolicy.nineAction === opt.value}
-                disabled={isRunning}
-                onClick={() => handleSelectNineAction(opt.value)}
-                className="mg-seg__item text-[12px]"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {bondPolicy.nineAction !== 'off' && slotButtons(false)}
-        </div>
-      </div>
-    </div>
-  );
-
-  // ==================== 主区内容 ====================
-  const mainContent = editingTarget ? (
-    <BattleEditorEmbed
-      targetFilename={editingTarget.filename}
-      targetDisplayName={editingTarget.displayName}
-      initialTab={editingTarget.tab}
-      isRunning={isRunning}
-      onStopRunning={handleStopRunning}
-      region={editorRegion}
-      onSaved={(info) => void handleEditorSaved(info)}
-      onClose={handleCloseEditor}
-    />
-  ) : (
-    <div className="mg-farming-stack flex flex-col gap-3 max-w-[960px] w-full">
-      {/* 当前方案卡（含一行 6 槽位小队预览：前三后三 + 助战标记 + 礼装 + 御主礼装） */}
-      <div className="mg-card px-4 py-3.5 space-y-3 shrink-0" data-testid="active-scheme-card">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-            {matchedScheme ? (
-              <>
-                <span
-                  className="text-[17px] font-semibold text-text-primary truncate"
-                  data-testid="active-scheme-title"
-                  title={`${matchedScheme.filename}${matchedScheme.modifiedMs ? ` · 更新于 ${formatModifiedTime(matchedScheme.modifiedMs)}` : ''}`}
-                >
-                  {matchedScheme.displayName}
-                </span>
-                {duplicateNames.has(matchedScheme.displayName) && (
-                  <span className="mg-badge mg-badge--warn font-mono text-[11.5px]">
-                    {matchedScheme.filename}
-                  </span>
-                )}
-                <span className="mg-badge">{formatSchemeMeta(matchedScheme)}</span>
-              </>
-            ) : (
-              <span
-                className="text-[16px] font-semibold text-text-primary truncate"
-                data-testid="active-scheme-title"
-              >
-                {t('farmingDesk.select')}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {matchedScheme && !matchedScheme.parseError && (
-              <button
-                type="button"
-                data-testid="edit-selected-scheme-btn"
-                onClick={() =>
-                  setEditingTarget({
-                    filename: matchedScheme.filename,
-                    displayName: matchedScheme.displayName,
-                  })
-                }
-                className="mg-btn mg-btn--sm mg-btn--primary"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                <span>编辑</span>
-              </button>
-            )}
-            <button
-              type="button"
-              data-testid="new-scheme-btn"
-              onClick={() => setEditingTarget({ filename: '__new__', displayName: '新建编队方案' })}
-              className="mg-btn mg-btn--sm mg-btn--ghost"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>新建</span>
-            </button>
-          </div>
-        </div>
-
-        {matchedScheme?.parseError ? (
-          <div className="mg-callout mg-callout--danger">
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>方案文件损坏：{matchedScheme.parseError}</span>
-          </div>
-        ) : matchedScheme ? (
-          <TeamPreviewStrip scheme={matchedScheme} policy={bondPolicy}
-            replacements={tracking ? rotation?.slots : undefined} />
-        ) : (
-          <div className="text-[13.5px] text-text-muted py-2">{t('farmingDesk.select')}</div>
-        )}
-      </div>
-
-      {/* 3. 备选换上场队列（仅在 9 级换人或 10+ 换人启用时展示；可编辑队列末尾始终有「＋」） */}
-      {needsBackupQueue && (
-        <div
-          className="mg-card shrink-0 px-4 py-3 space-y-2"
-          data-testid="bond-backup-queue-section"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[14px] font-semibold text-text-primary">
-              备选换上场
-              <span className="ml-2 text-xs font-normal text-text-secondary" aria-live="polite">
-                {t('runProgress.queue', { pending: queue.pending, entered: queue.swapped.length })}
-              </span>
-            </span>
-            <span className="flex-1 text-xs text-text-secondary">
-              {[
-                bondPolicy.nineAction === 'rotate' &&
-                  '9' +
-                    t('farmingDesk.swap') +
-                    ' · ' +
-                    formatBondRotationSlots(bondPolicy.nineSlots),
-                bondPolicy.tenPlusAction === 'rotate' &&
-                  '10+' +
-                    t('farmingDesk.swap') +
-                    ' · ' +
-                    formatBondRotationSlots(bondPolicy.tenPlusSlots),
-              ]
-                .filter(Boolean)
-                .join(' / ')}
-            </span>
-            <button
-              type="button"
-              className="mg-btn mg-btn--ghost mg-btn--sm"
-              aria-expanded={queueOpen}
-              onClick={() => setQueueOpen(!queueOpen)}
-            >
-              {t(queueOpen ? 'farmingDesk.collapse' : 'farmingDesk.expand')}
-            </button>
-            {catalogError && (
-              <button
-                type="button"
-                onClick={() => void fetchCatalog(true)}
-                className="text-[11.5px] text-accent hover:underline cursor-pointer"
-              >
-                重试资料
-              </button>
-            )}
-          </div>
-
-          {queueOpen && (
-            <>
-              <div
-                className="mg-seg mg-seg--full mg-seg--cols-2 max-w-[320px] w-full"
-                role="radiogroup"
-                aria-label="备选换上场名单来源"
-              >
-                <button
-                  type="button"
-                  data-testid="bond-rot-mode-inherit"
-                  data-active={bondPolicy.rotationSource === 'inherit'}
-                  disabled={isRunning}
-                  onClick={() => handleSetRotationSource('inherit')}
-                  className="mg-seg__item text-[12px]"
-                >
-                  沿用方案
-                </button>
-                <button
-                  type="button"
-                  data-testid="bond-rot-mode-custom"
-                  data-active={bondPolicy.rotationSource === 'custom'}
-                  disabled={isRunning}
-                  onClick={() => handleSetRotationSource('custom')}
-                  className="mg-seg__item text-[12px]"
-                >
-                  自定义名单
-                </button>
-              </div>
-
-              {bondPolicy.rotationSource === 'inherit' ? (
-                <div className="space-y-2" data-testid="bond-rot-inherit-card">
-                  {schemeBondRot?.enabled ? (
-                    <>
+                  {bondPolicy.rotationSource === 'inherit' ? (
+                    <div data-testid="bond-rot-inherit-card">
+                      {schemeBondRot?.enabled ? (
+                        <BondCandidateAvatarGrid
+                          servantIds={queue.visible}
+                          skippedIds={queue.skipped}
+                          region={editorRegion}
+                          catalog={catalog}
+                          editable={false}
+                          testId="bond-rot-inherit-avatars"
+                        />
+                      ) : (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                            paddingTop: 2,
+                          }}
+                        >
+                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                            {matchedScheme ? '当前方案未配置名单' : '未选择本地方案'}
+                          </span>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            {matchedScheme && (
+                              <button
+                                type="button"
+                                data-testid="bond-rot-edit-scheme"
+                                disabled={isRunning}
+                                onClick={() => openMatchedSchemeInEditor(matchedScheme)}
+                                className="btn btn--sm"
+                              >
+                                编辑方案
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              data-testid="bond-rot-copy-to-custom"
+                              disabled={isRunning}
+                              onClick={handleCopySchemeBondRotToCustom}
+                              className="btn btn--sm"
+                            >
+                              转为自定义
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div data-testid="bond-rot-custom-panel">
                       <BondCandidateAvatarGrid
                         servantIds={queue.visible}
                         skippedIds={queue.skipped}
                         region={editorRegion}
                         catalog={catalog}
-                        editable={false}
-                        testId="bond-rot-inherit-avatars"
-                      />
-                    </>
-                  ) : (
-                    <div className="text-[12px] text-text-muted">
-                      {matchedScheme ? '当前编队方案未配置备选换上场名单。' : '未选择本地方案。'}
-                    </div>
-                  )}
-                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                    {matchedScheme && (
-                      <button
-                        type="button"
-                        data-testid="bond-rot-edit-scheme"
+                        editable
                         disabled={isRunning}
-                        onClick={() => openMatchedSchemeInEditor(matchedScheme)}
-                        className="mg-btn mg-btn--sm flex-1"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>编辑方案</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      data-testid="bond-rot-copy-to-custom"
-                      disabled={isRunning}
-                      onClick={handleCopySchemeBondRotToCustom}
-                      className="mg-btn mg-btn--sm flex-1"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>转为自定义名单</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5" data-testid="bond-rot-custom-panel">
-                  <BondCandidateAvatarGrid
-                    servantIds={queue.visible}
-                    skippedIds={queue.skipped}
-                    region={editorRegion}
-                    catalog={catalog}
-                    editable
-                    disabled={isRunning}
-                    testId="bond-rot-avatar-grid"
-                    onReorder={ids => writeBondRotationCandidates(reorderVisible(bondPolicy.customCandidateIds, ids))}
-                    onOpenPicker={() => setBondPickerOpen(true)}
-                  />
-                  <div className="text-[11px] text-text-muted">
-                    按顺序依次替补，拖动头像调序，点击末尾「＋」添加或删减。
-                  </div>
-                </div>
-              )}
-              {!!rotation?.swapped.length && (
-                <details className="text-xs text-text-secondary" data-testid="bond-swapped-in">
-                  <summary className="cursor-pointer mb-1">
-                    {t('runProgress.entered', { count: rotation.swapped.length })}
-                  </summary>
-                  <BondCandidateAvatarGrid servantIds={rotation.swapped} size="sm"
-                    region={editorRegion} catalog={catalog} testId="bond-entered-avatars" />
-                </details>
-              )}
-              {!isRunning && bondPolicy.rotationSource === 'custom' &&
-                queue.visible.length < bondPolicy.customCandidateIds.length && (
-                <button type="button" className="mg-btn mg-btn--sm mg-btn--ghost"
-                  data-testid="bond-remove-swapped"
-                  onClick={() => writeBondRotationCandidates(queue.visible)}>
-                  {t('runProgress.removeEntered')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      {/* 本地方案列表：随内容自然收放，方案多时在合理高度内平滑滚动，不把空白框硬撑到底部 */}
-      <div
-        className="mg-card flex flex-col shrink-0 max-h-[min(460px,52vh)] overflow-hidden"
-        data-testid="scheme-list-card"
-      >
-        <div className="flex items-center justify-between gap-2.5 px-4 py-2.5 border-b border-border shrink-0">
-          <div className="flex items-center gap-2">
-            <span className="text-[14.5px] font-semibold text-text-primary">本地方案</span>
-            <span className="mg-badge">{schemes.length}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                data-testid="scheme-search-input"
-                value={schemeQuery}
-                onChange={(e) => setSchemeQuery(e.target.value)}
-                placeholder="筛选方案"
-                className="mg-input h-8 pr-7 text-[13px] w-44"
-                style={{ paddingLeft: '28px' }}
-              />
-              {schemeQuery && (
-                <button
-                  type="button"
-                  data-testid="scheme-search-clear"
-                  onClick={() => setSchemeQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-text-muted hover:text-text-primary cursor-pointer"
-                  aria-label="清空筛选"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="button"
-              data-testid="refresh-schemes-btn"
-              onClick={() => void loadSchemes()}
-              disabled={loadingSchemes}
-              className="mg-btn mg-btn--sm mg-btn--ghost"
-              title="刷新 config/Battle 目录"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingSchemes ? 'animate-spin' : ''}`} />
-              <span>刷新</span>
-            </button>
-          </div>
-        </div>
-
-        <div
-          ref={schemeListRef}
-          className="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-1.5"
-          data-testid="scheme-list"
-        >
-          {filteredSchemes.length === 0 ? (
-            <div className="py-10 text-center text-text-muted space-y-1.5">
-              <FolderOpen className="w-7 h-7 mx-auto opacity-45" />
-              <p className="text-[13.5px]">
-                {schemes.length === 0 ? '暂无本地方案' : '没有匹配的方案'}
-              </p>
-            </div>
-          ) : (
-            filteredSchemes.map((scheme) => {
-              const selected = state.useScheme && state.schemeSource.trim() === scheme.filename;
-              const isDup = duplicateNames.has(scheme.displayName);
-              return (
-                <div
-                  key={scheme.filename}
-                  data-testid={`scheme-item-${scheme.filename}`}
-                  data-selected={selected ? 'true' : 'false'}
-                  role="button"
-                  tabIndex={0}
-                  title={`${scheme.filename}${scheme.modifiedMs ? ` · 更新于 ${formatModifiedTime(scheme.modifiedMs)}` : ''}`}
-                  onClick={() => !isRunning && handleSelectScheme(scheme.filename)}
-                  onKeyDown={(e) => {
-                    if ((e.key === 'Enter' || e.key === ' ') && !isRunning) {
-                      e.preventDefault();
-                      handleSelectScheme(scheme.filename);
-                    }
-                  }}
-                  className={`mg-scheme-row ${selected ? 'mg-scheme-row--selected' : ''}`}
-                >
-                  <div className="min-w-0 flex-1 flex items-center gap-2">
-                    {selected && <CheckCircle2 className="w-4 h-4 text-accent shrink-0" />}
-                    <span className="text-[14px] font-medium text-text-primary truncate">
-                      {scheme.displayName}
-                    </span>
-                    {isDup && (
-                      <span className="mg-badge mg-badge--warn font-mono text-[11px] shrink-0">
-                        {scheme.filename}
-                      </span>
-                    )}
-                    <span className="text-[12.5px] text-text-muted truncate ml-auto pr-2">
-                      {scheme.parseError ? (
-                        <span className="text-error">文件损坏</span>
-                      ) : (
-                        formatSchemeMeta(scheme)
-                      )}
-                    </span>
-                  </div>
-
-                  {!scheme.parseError && (
-                    <button
-                      type="button"
-                      data-testid={`scheme-edit-${scheme.filename}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelectScheme(scheme.filename);
-                        setEditingTarget({
-                          filename: scheme.filename,
-                          displayName: scheme.displayName,
-                        });
-                      }}
-                      className="mg-btn mg-btn--sm mg-btn--ghost shrink-0"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      <span>编辑</span>
-                    </button>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
-  const invalidFinale =
-    finaleState &&
-    ((finaleState.fullBoxSellEnabled &&
-      (!supportsFinaleInventory ||
-        !(finaleState.sell3 || finaleState.sell4 || finaleState.sell5))) ||
-      (finaleState.needsTargetSelection &&
-        (!finaleState.questOrder ||
-          !(finaleState.pointMode === '已知点位'
-            ? finaleState.knownPoint
-            : finaleState.customPointName.trim()))));
-  const showFinale = finaleOpen || invalidFinale;
-  const nonDefault =
-    (effectiveMode === 'normal' && state.handleLimit) ||
-    state.supportMode !== '使用Chaldea配置' ||
-    state.strategyMode !== 'editor';
-
-  // ==================== 右侧战斗设置区 ====================
-  const rightSettings = (
-    <div className="space-y-4">
-      {/* 0. 周回模式（普通 / 柱子战，两格等宽铺满，切换不改设备、不触发任务、不覆盖各自方案与星级） */}
-      {hasFinaleTaskDef && (
-        <div className="mg-setting-group" data-testid="farming-mode-group">
-          <div className="mg-section-title">周回模式</div>
-          <div
-            className="mg-seg mg-seg--full mg-seg--cols-2"
-            role="radiogroup"
-            aria-label="周回模式"
-          >
-            <button
-              type="button"
-              data-testid="farming-mode-normal"
-              data-active={effectiveMode === 'normal'}
-              disabled={isRunning}
-              onClick={() => handleSwitchFarmingMode('normal')}
-              className="mg-seg__item"
-            >
-              普通
-            </button>
-            <button
-              type="button"
-              data-testid="farming-mode-finale"
-              data-active={effectiveMode === 'finale'}
-              disabled={isRunning}
-              onClick={() => handleSwitchFarmingMode('finale')}
-              className="mg-seg__item"
-            >
-              柱子战
-            </button>
-          </div>
-          {effectiveMode === 'finale' && finaleState && (
-            <div
-              className="mt-3 pt-3 border-t border-border space-y-3"
-              data-testid="finale-fullbox-section"
-            >
-              <button
-                type="button"
-                className="mg-rule-summary"
-                disabled={!!invalidFinale}
-                aria-expanded={!!showFinale}
-                onClick={() => setFinaleOpen(!showFinale)}
-              >
-                <span className="flex justify-between items-center font-medium">
-                  {t('farmingDesk.start')} ·{' '}
-                  {t(
-                    finaleState.startLocation === 'support_or_team'
-                      ? 'farmingDesk.direct'
-                      : 'farmingDesk.navigate',
-                  )}
-                  {!invalidFinale && (
-                    <span className="text-accent">
-                      {t(showFinale ? 'farmingDesk.collapse' : 'farmingDesk.expand')}
-                    </span>
-                  )}
-                </span>
-                {!showFinale && (
-                  <span className="block text-xs text-text-secondary">
-                    {finaleState.fullBoxSellEnabled ? (
-                      <>
-                        {t('farmingDesk.only')} {finaleState.sell3 && '3★ '}{' '}
-                        {finaleState.sell4 && '4★ '}
-                        {finaleState.sell5 && (
-                          <strong className="text-warning bg-warning/10 px-1">5★</strong>
-                        )}
-                        {finaleState.qpFullContinue && ' · ' + t('farmingDesk.qp')}
-                      </>
-                    ) : (
-                      t('farmingDesk.full')
-                    )}
-                    {finaleState.needsTargetSelection && (
-                      <span className="block">{formatFinaleReturnTarget(finaleState)}</span>
-                    )}
-                  </span>
-                )}
-              </button>
-              {showFinale && (
-                <>
-                  {/* 启动位置：助战/编队页直接开打 vs 从主界面/地图选关（关闭出售时也能指定首个目标） */}
-                  <div className="space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-text-secondary">启动位置</div>
-                    <div
-                      className="mg-seg mg-seg--full mg-seg--cols-2"
-                      role="radiogroup"
-                      aria-label="柱子战启动位置"
-                    >
-                      <button
-                        type="button"
-                        data-testid="finale-start-support"
-                        data-active={finaleState.startLocation === 'support_or_team'}
-                        disabled={isRunning}
-                        onClick={() =>
-                          setFinaleStartLocation('support_or_team' as FinaleStartLocation)
+                        testId="bond-rot-avatar-grid"
+                        onReorder={(ids) =>
+                          writeBondRotationCandidates(
+                            reorderVisible(bondPolicy.customCandidateIds, ids),
+                          )
                         }
-                        className="mg-seg__item text-[12.5px]"
-                      >
-                        助战 / 编队页
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="finale-start-map"
-                        data-active={finaleState.startLocation === 'map_or_home'}
-                        disabled={isRunning}
-                        onClick={() => setFinaleStartLocation('map_or_home' as FinaleStartLocation)}
-                        className="mg-seg__item text-[12.5px]"
-                      >
-                        主界面 / 地图
-                      </button>
+                        onOpenPicker={() => setBondPickerOpen(true)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* ==================== 中央开放星盘：自由三维浑仪 + 底座遥测与启动 ==================== */}
+              <div className="orbit-core">
+                <ArmillaOrbit
+                  running={isThisRunning}
+                  active={isPageActive}
+                  fieldRef={fieldRef}
+                  waveRef={waveRef}
+                />
+
+                <div className="orbit-pedestal">
+                  {/* 运行态紧凑遥测进度栏 */}
+                  <div
+                    className={`pedestal-telemetry${isThisRunning ? ' active' : ''}`}
+                    data-testid="footer-battle-counter"
+                    aria-live="polite"
+                  >
+                    <div className="pedestal-telemetry__row">
+                      <span className="pedestal-telemetry__left">
+                        <span className="pedestal-telemetry__dot" />
+                        <span>
+                          <span data-testid="footer-completed-count">
+                            {progressDisplay.completedText}
+                          </span>
+                          /{progressDisplay.totalCount}
+                        </span>
+                      </span>
+                      <span className="pedestal-telemetry__time">{formatHms(elapsedSec)}</span>
+                    </div>
+                    <div className="pedestal-telemetry__track">
+                      <div
+                        className="pedestal-telemetry__fill"
+                        style={{ width: `${progressPct}%` }}
+                      />
                     </div>
                   </div>
 
-                  <div className="mg-setting-row pt-2 border-t border-border/70">
-                    <span className="mg-setting-label">满仓时出售种火</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={finaleState.fullBoxSellEnabled}
-                      data-testid="finale-fullbox-sell-switch"
-                      disabled={isRunning || !supportsFinaleInventory}
-                      onClick={() => handleToggleFinaleFullBoxSell(!finaleState.fullBoxSellEnabled)}
-                      className="mg-switch"
+                  {/* 行 1：刷取场数 */}
+                  <div className="pedestal-row">
+                    <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>刷取场数</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        data-testid="footer-battle-count"
+                        aria-label="刷取总场数"
+                        disabled={isRunning}
+                        value={state.battleCount}
+                        onChange={(e) =>
+                          setInput(
+                            FARMING_OPT.BATTLE_COUNT,
+                            'battle_count',
+                            e.target.value.replace(/[^\d]/g, '').slice(0, 3),
+                          )
+                        }
+                        className="input input--num"
+                        style={{ width: 66, height: 28, fontSize: 13.5, fontWeight: 700 }}
+                      />
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>场</span>
+                    </div>
+                  </div>
+
+                  {/* 行 2：苹果选择 + 占星茶壶粉晶开关 */}
+                  <div className="pedestal-row">
+                    <ApplePopoverPicker
+                      value={supplies.appleType}
+                      onChange={handleSetApple}
+                      disabled={isRunning}
+                      testIdPrefix="footer"
+                    />
+                    <TeapotToggle
+                      checked={supplies.useTeapot}
+                      onChange={handleSetTeapot}
+                      disabled={isRunning}
+                      testId="footer-teapot-switch"
+                      label="茶壶"
                     />
                   </div>
 
-                  {!supportsFinaleInventory && (
-                    <div className="mg-callout mg-callout--warn text-[12px]">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                      <span>
-                        当前业务资源包不支持满仓卖种火回原关（需 v2.0.62+，推荐
-                        v2.0.66），满仓时将安全停止。
-                      </span>
-                    </div>
+                  {/* 行 3：纯文字宝石主行动键（无 ▶ / ■ 符号） */}
+                  {isRunning ? (
+                    <button
+                      type="button"
+                      data-testid="farming-stop-btn"
+                      onClick={handleStopRunning}
+                      className="btn btn--stop pedestal-start-btn"
+                    >
+                      停止
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="farming-start-btn"
+                      onClick={handleStartClick}
+                      className="btn btn--primary pedestal-start-btn"
+                    >
+                      开始刷取
+                    </button>
                   )}
+                </div>
+              </div>
 
-                  {finaleState.legacyEnhanceModePresent && !finaleState.fullBoxSellEnabled && (
-                    <div className="text-[12px] text-text-muted">
-                      已忽略旧配置中的自动强化从者，满仓默认安全停止。
-                    </div>
-                  )}
+              {/* ==================== 右翼：羁绊达成 + 压缩双开关（跳过剧情 | 柱子战） ==================== */}
+              <div className="farm-wing">
+                <div className="bond-card" data-testid="farming-bond-section">
+                  <div className="bond-card__head">
+                    <span className="card-title">羁绊达成</span>
+                    <button
+                      type="button"
+                      data-testid="bond-open-screencap-btn"
+                      disabled={openingScreencapDir}
+                      onClick={() => void handleOpenScreencapDir()}
+                      className="folder-icon-btn"
+                      title="打开截图文件夹 debug/screencap/"
+                    >
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M1.8 4.2A1.2 1.2 0 0 1 3 3h3l1.3 1.4H13a1.2 1.2 0 0 1 1.2 1.2v6.2A1.2 1.2 0 0 1 13 13H3a1.2 1.2 0 0 1-1.2-1.2V4.2z" />
+                      </svg>
+                      <span>截图目录</span>
+                    </button>
+                  </div>
 
-                  {finaleState.fullBoxSellEnabled && supportsFinaleInventory && (
-                    <div className="space-y-2.5 pt-1" data-testid="finale-fullbox-options">
-                      {/* 允许用户显式自由组合 3★ / 4★ / 5★ 种火（仅经验卡，严禁从者/礼装/锁定对象） */}
-                      <div className="space-y-1.5">
-                        <div className="text-[12.5px] font-medium text-text-secondary">
-                          出售星级（仅经验卡，不卖从者/礼装）
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <button
-                            type="button"
-                            data-testid="finale-sell-star3"
-                            data-active={finaleState.sell3}
-                            disabled={isRunning}
-                            onClick={() => setSwitch(FINALE_OPT.SELL_3, !finaleState.sell3)}
-                            className="mg-slot-chip w-full flex items-center justify-center"
-                          >
-                            3★
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="finale-sell-star4"
-                            data-active={finaleState.sell4}
-                            disabled={isRunning}
-                            onClick={() => setSwitch(FINALE_OPT.SELL_4, !finaleState.sell4)}
-                            className="mg-slot-chip w-full flex items-center justify-center"
-                          >
-                            4★
-                          </button>
-                          <button
-                            type="button"
-                            data-testid="finale-sell-star5"
-                            data-active={finaleState.sell5}
-                            disabled={isRunning}
-                            onClick={() => {
-                              const nextVal = !finaleState.sell5;
-                              setSwitch(FINALE_OPT.SELL_5, nextVal);
-                              setFinaleSell5Confirmed(true);
-                            }}
-                            className="mg-slot-chip w-full flex items-center justify-center"
-                          >
-                            5★
-                          </button>
-                        </div>
-                        {finaleState.sell5LegacyUnconfirmed && (
-                          <div className="text-[11.5px] text-warning leading-snug">
-                            旧配置曾勾选 5★，首次读取不自动继承；如需出售请手动点击 5★ 确认。
-                          </div>
-                        )}
+                  <div className="bond-card__body">
+                    {bondPolicy.hasLegacyConflict && (
+                      <div className="notice--warn" data-testid="bond-legacy-conflict">
+                        <span>▲</span>
+                        <span>
+                          检测到旧配置存在互斥冲突：{bondPolicy.legacyConflictReasons.join(' ')}
+                        </span>
                       </div>
+                    )}
 
-                      <div className="mg-setting-row">
-                        <span className="text-[12.5px] text-text-secondary">QP 满时继续贩卖</span>
+                    {/* 10 级及以上（T8：移除 10–15 级筛选；关闭显 仅留图，开启显 自动留图） */}
+                    <div className="bond-block" data-testid="bond-ten-plus-block">
+                      <div className="bond-block__head">
+                        <span className="bond-block__title">
+                          <span>10 级及以上</span>
+                          <span className="bond-block__tag">
+                            {tenPlusEnabled ? '自动留图' : '仅留图'}
+                          </span>
+                        </span>
                         <button
                           type="button"
                           role="switch"
-                          aria-checked={finaleState.qpFullContinue}
-                          data-testid="finale-qp-full-switch"
+                          aria-checked={tenPlusEnabled}
+                          aria-label="10 级及以上额外动作"
+                          data-testid="bond-ten-plus-switch"
                           disabled={isRunning}
-                          onClick={() => setSwitch(FINALE_OPT.QP_FULL, !finaleState.qpFullContinue)}
-                          className="mg-switch"
+                          onClick={handleToggleTenPlusSwitch}
+                          className="switch"
                         />
                       </div>
-                    </div>
-                  )}
 
-                  {/* 目标关卡位置：从主界面/地图启动 或 开启满仓出售需要回原关时显示（切换地点后要求重新核对副本顺序） */}
-                  {finaleState.needsTargetSelection && (
-                    <div
-                      className="space-y-2 pt-2 border-t border-border/70"
-                      data-testid="finale-target-section"
-                    >
-                      <div className="text-[12.5px] font-medium text-text-secondary">
-                        {finaleState.fullBoxSellEnabled ? '卖完返回原关位置' : '目标关卡位置'}
-                      </div>
-                      <div className="mg-seg mg-seg--full mg-seg--cols-2">
-                        <button
-                          type="button"
-                          data-testid="finale-point-mode-known"
-                          data-active={finaleState.pointMode === '已知点位'}
-                          disabled={isRunning}
-                          onClick={() => {
-                            if (finaleState.pointMode !== '已知点位') {
-                              setSelect(FINALE_OPT.POINT_MODE, '已知点位' as FinalePointMode);
-                              setFinaleQuestOrderConfirmed(false);
-                            }
-                          }}
-                          className="mg-seg__item text-[12.5px]"
-                        >
-                          已知点位
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="finale-point-mode-custom"
-                          data-active={finaleState.pointMode === '手动填写'}
-                          disabled={isRunning}
-                          onClick={() => {
-                            if (finaleState.pointMode !== '手动填写') {
-                              setSelect(FINALE_OPT.POINT_MODE, '手动填写' as FinalePointMode);
-                              setFinaleQuestOrderConfirmed(false);
-                            }
-                          }}
-                          className="mg-seg__item text-[12.5px]"
-                        >
-                          手动填写
-                        </button>
-                      </div>
+                      {tenPlusEnabled && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div
+                            className="seg seg--full seg--3"
+                            role="radiogroup"
+                            aria-label="10 级及以上达成后动作"
+                          >
+                            {(
+                              [
+                                { value: 'flame', label: '喂梦火' },
+                                { value: 'rotate', label: '换人' },
+                                { value: 'stop', label: '停止' },
+                              ] as const
+                            ).map((opt) => {
+                              const active = bondPolicy.tenPlusAction === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  data-testid={`bond-ten-plus-${opt.value}`}
+                                  data-active={active}
+                                  disabled={isRunning}
+                                  onClick={() => handleSelectTenPlusAction(opt.value)}
+                                  className={`seg__item${active ? ' active' : ''}`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
 
-                      {finaleState.pointMode === '已知点位' ? (
-                        <select
-                          data-testid="finale-known-point-select"
-                          disabled={isRunning}
-                          value={finaleState.knownPoint}
-                          onChange={(e) => {
-                            setSelect(FINALE_OPT.KNOWN_POINT, e.target.value);
-                            // 切换地点时要求重新确认副本序号，避免误用旧地点的序号
-                            setFinaleQuestOrderConfirmed(false);
-                          }}
-                          className="mg-select w-full"
-                        >
-                          <option value="">请选择终章地点...</option>
-                          {FINALE_KNOWN_POINTS.map((pt) => (
-                            <option key={pt.value} value={pt.value}>
-                              {pt.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          data-testid="finale-custom-point-input"
-                          disabled={isRunning}
-                          value={finaleState.customPointName}
-                          onChange={(e) => {
-                            setInput(FINALE_OPT.CUSTOM_POINT, 'map_position_name', e.target.value);
-                            setFinaleQuestOrderConfirmed(false);
-                          }}
-                          placeholder="完整地图点名，如 Lostbelt-No.3"
-                          className="mg-input w-full"
-                        />
+                          {renderSlotLine(true)}
+
+                          {bondPolicy.tenPlusAction === 'flame' && (
+                            <div className="flame-pill open" data-testid="bond-flame-notice">
+                              <span>▲</span>
+                              <span>
+                                消耗梦火 · {formatBondRotationSlots(bondPolicy.tenPlusSlots)}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       )}
-
-                      <select
-                        data-testid="finale-quest-order-select"
-                        disabled={isRunning}
-                        value={finaleState.questOrder}
-                        onChange={(e) => {
-                          const val = e.target.value as FinaleQuestOrder | '';
-                          if (val) {
-                            setSelect(FINALE_OPT.QUEST_ORDER, val);
-                            setFinaleQuestOrderConfirmed(true);
-                          } else {
-                            setFinaleQuestOrderConfirmed(false);
-                          }
-                        }}
-                        className="mg-select w-full"
-                      >
-                        <option value="">请选择副本顺序（必填）...</option>
-                        {FINALE_QUEST_ORDERS.map((order) => (
-                          <option key={order} value={order}>
-                            {order}
-                          </option>
-                        ))}
-                      </select>
                     </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
-      {bondUnifiedSection}
-      <button
-        type="button"
-        className="mg-rule-summary"
-        aria-expanded={battleOpen}
-        onClick={() => setBattleOpen(!battleOpen)}
-      >
-        <span className="flex justify-between mg-section-title !mb-0">
-          {t('farmingDesk.settings')}
-          <span className="text-accent text-xs">
-            {t(battleOpen ? 'farmingDesk.collapse' : 'farmingDesk.expand')}
-          </span>
-        </span>
-        {!battleOpen && (
-          <span className={nonDefault ? 'text-accent text-xs' : 'text-text-secondary text-xs'}>
-            {[
-              t(state.skipStory ? 'farmingDesk.skip' : 'farmingDesk.play'),
-              effectiveMode === 'normal' && state.handleLimit && t('farmingDesk.limit'),
-              state.supportMode === '使用Chaldea配置'
-                ? t('farmingDesk.schemeSupport')
-                : state.supportMode,
-              state.strategyMode === 'editor'
-                ? t('farmingDesk.schemeStrategy')
-                : state.strategyMode === 'manual'
-                  ? '手动覆盖'
-                  : '内置默认补牌',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-        )}
-      </button>
-      {battleOpen && (
-        <>
-          {/* 1. 基础开关 */}
-          <div className="mg-setting-group">
-            <div className="mg-section-title">战斗选项</div>
-            <div className="space-y-3">
-              <div className="mg-setting-row">
-                <span className="mg-setting-label">跳过剧情</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={state.skipStory}
-                  disabled={isRunning}
-                  onClick={() => setSwitch(FARMING_OPT.SKIP_STORY, !state.skipStory)}
-                  className="mg-switch"
-                />
+                    {/* 升至 9 级（开关与 10+ 严格垂直右对齐） */}
+                    <div className="bond-block" data-testid="bond-nine-block">
+                      <div className="bond-block__head">
+                        <span className="bond-block__title">
+                          <span>升至 9 级</span>
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={nineEnabled}
+                          aria-label="升至 9 级处理"
+                          data-testid="bond-nine-switch"
+                          disabled={isRunning}
+                          onClick={handleToggleNineSwitch}
+                          className="switch"
+                        />
+                      </div>
+
+                      {nineEnabled && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          <div
+                            className="seg seg--full seg--2"
+                            role="radiogroup"
+                            aria-label="升至 9 级处理方式"
+                          >
+                            {(
+                              [
+                                { value: 'rotate', label: '换人' },
+                                { value: 'stop', label: '停止' },
+                              ] as const
+                            ).map((opt) => {
+                              const active = bondPolicy.nineAction === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  data-testid={`bond-nine-${opt.value}`}
+                                  data-active={active}
+                                  disabled={isRunning}
+                                  onClick={() => handleSelectNineAction(opt.value)}
+                                  className={`seg__item${active ? ' active' : ''}`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {renderSlotLine(false)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 右翼底部：单行并排白水晶双开关（跳过剧情 | 柱子战） */}
+                <div className="wing-module-pair" data-testid="farming-mode-group">
+                  <div
+                    className={`module-tile armilla-tile--crystal${state.skipStory ? ' active' : ''}`}
+                    onClick={() => !isRunning && setSwitch(FARMING_OPT.SKIP_STORY, !state.skipStory)}
+                  >
+                    <span className="module-tile__title">
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <polygon points="3,3.5 9,8 3,12.5" />
+                        <line x1="12" y1="3.5" x2="12" y2="12.5" />
+                      </svg>
+                      <span>跳过剧情</span>
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={state.skipStory}
+                      aria-label="跳过剧情"
+                      data-testid="farming-skip-story-switch"
+                      disabled={isRunning}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSwitch(FARMING_OPT.SKIP_STORY, !state.skipStory);
+                      }}
+                      className="switch armilla-sw--crystal"
+                    />
+                  </div>
+
+                  <div
+                    className={`module-tile armilla-tile--crystal${effectiveMode === 'finale' ? ' active' : ''}`}
+                    data-mode={effectiveMode}
+                    onClick={() => {
+                      if (effectiveMode === 'finale') {
+                        setFinaleModalOpen(true);
+                      } else if (!isRunning && hasFinaleTaskDef) {
+                        handleSwitchFarmingMode('finale');
+                      }
+                    }}
+                  >
+                    <span className="module-tile__title">
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M8 2c1.8 2.2 3.8 4 3.8 7a3.8 3.8 0 1 1-7.6 0c0-1.3.5-2.5 1.1-3.3.2 1 .8 1.6 1.4 1.8-.2-2 .4-4 1.3-5.5z" />
+                      </svg>
+                      <span>柱子战</span>
+                      {effectiveMode === 'finale' && (
+                        <button
+                          type="button"
+                          data-testid="finale-settings-btn"
+                          className="module-tile__gear"
+                          title="配置柱子战"
+                          aria-label="配置柱子战"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFinaleModalOpen(true);
+                          }}
+                        >
+                          ⚙
+                        </button>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={effectiveMode === 'finale'}
+                      aria-label="柱子战模式"
+                      data-testid={
+                        effectiveMode === 'finale' ? 'farming-mode-normal' : 'farming-mode-finale'
+                      }
+                      data-active={effectiveMode === 'finale'}
+                      disabled={isRunning || !hasFinaleTaskDef}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSwitchFarmingMode(effectiveMode === 'finale' ? 'normal' : 'finale');
+                      }}
+                      className="switch armilla-sw--crystal"
+                    />
+                  </div>
+                </div>
               </div>
-              {state.supportsFormationLimit && (
-                <div className="mg-setting-row" data-testid="farming-handle-limit-row">
-                  <span className="mg-setting-label">处理编队限制</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={state.handleLimit}
-                    disabled={isRunning}
-                    onClick={() => setSwitch(FARMING_OPT.HANDLE_LIMIT, !state.handleLimit)}
-                    className="mg-switch"
-                  />
-                </div>
-              )}
             </div>
           </div>
-
-          {/* 2. 助战方式（去除严格助战开关与冗余标签，未命中时持续刷新直至命中或手动停止） */}
-          <div className="mg-setting-group">
-            <div className="mg-section-title">助战</div>
-            <div className="space-y-2">
-              <select
-                data-testid="farming-support-mode"
-                disabled={isRunning}
-                value={state.supportMode}
-                onChange={(e) => handleSetSupportMode(e.target.value as SupportModeName)}
-                className="mg-select w-full"
-              >
-                <option value="使用Chaldea配置">使用方案助战配置</option>
-                <option value="首个助战">首个助战</option>
-                <option value="自定义助战">自定义助战</option>
-              </select>
-
-              {state.supportMode === '自定义助战' && (
-                <div className="pt-2 border-t border-border">
-                  <OptionEditor
-                    instanceId={instance.id}
-                    taskId={farmingTask.id}
-                    optionKey={FARMING_OPT.SUPPORT_WITH_SCHEME}
-                    disabled={isRunning}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* 4. 高级策略 */}
-          <div className="mg-setting-group">
-            <div className="mg-section-title">战斗策略</div>
-            <div className="space-y-2">
-              <select
-                data-testid="farming-strategy-mode"
-                disabled={isRunning}
-                value={state.strategyMode}
-                onChange={(e) =>
-                  setSelect(FARMING_OPT.STRATEGY, e.target.value as StrategyModeName)
-                }
-                className="mg-select w-full"
-              >
-                <option value="editor">沿用方案策略</option>
-                <option value="default">内置默认补牌</option>
-                <option value="manual">手动覆盖</option>
-              </select>
-              {state.strategyMode === 'manual' && (
-                <div className="pt-2 border-t border-border">
-                  <OptionEditor
-                    instanceId={instance.id}
-                    taskId={farmingTask.id}
-                    optionKey={FARMING_OPT.STRATEGY}
-                    disabled={isRunning}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-
-  // ==================== 固定底部执行栏（贯穿工作区、增大点击面积与清晰分组） ====================
-  const footer = (
-    <>
-      <div className="flex items-center gap-5 flex-wrap min-w-0">
-        {/* 已结束的临时目标与下轮输入分开显示。 */}
-        {tracking ? (
-          <div className="mg-live-progress" data-testid="footer-battle-counter">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold whitespace-nowrap">
-                <span data-testid="footer-completed-count" key={progressDisplay.completedText}
-                  className={farmingProgress.completedCount ? 'mg-win-count' : ''}>{progressDisplay.completedText}</span>
-                <span className="text-text-muted"> / </span>
-                <span data-testid="footer-battle-count">{progressDisplay.totalCount}</span> {t('runProgress.unit')}
-              </span>
-              <span data-testid="footer-running-stage" className="mg-live-phase truncate" title={stage}>{stage}</span>
-            </div>
-            <progress max={progressDisplay.totalCount} value={farmingProgress.completedCount ?? undefined}
-              aria-label={t('runProgress.label')} />
-            <div className="flex flex-wrap gap-x-3 justify-between text-xs text-text-secondary">
-              <span>{farmingProgress.reliable ? t('runProgress.remaining',stats) : '—'}</span>
-              {stats.seconds != null && <span>{t('runProgress.timing', {
-                mean: formatDuration(stats.seconds), eta: formatDuration(stats.eta ?? 0),
-              })}</span>}
-            </div>
-          </div>
-        ) : (
-        <div className="flex items-center gap-2" data-testid="footer-battle-counter">
-          <span
-            className="text-[16px] font-semibold tabular-nums text-text-primary min-w-[26px] text-right leading-none"
-            data-testid="footer-completed-count"
-          >
-            {previous ? '0' : progressDisplay.completedText}
-          </span>
-          <span className="text-[15px] text-text-muted leading-none">/</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            data-testid="footer-battle-count"
-            disabled={isRunning}
-            value={state.battleCount}
-            onChange={(e) =>
-              setInput(
-                FARMING_OPT.BATTLE_COUNT,
-                'battle_count',
-                e.target.value.replace(/[^\d]/g, '').slice(0, 3),
-              )
-            }
-            aria-label="刷取总场数"
-            className="mg-input w-16 text-center font-semibold tabular-nums"
-          />
-          <span className="text-[15px] font-medium text-text-secondary leading-none">场</span>
-          {previous && <span className="text-xs text-text-muted tabular-nums">
-            {t('runProgress.previous', { done: farmingProgress.completedCount ?? '—', total: farmingProgress.targetCount })}
-          </span>}
         </div>
-        )}
-
-        <span className="h-6 w-px bg-border/80 hidden sm:inline-block" aria-hidden="true" />
-
-        {/* 2. 苹果：单按钮 + 向上小浮层（不用/金/银/铜/蓝） */}
-        <ApplePopoverPicker
-          value={supplies.appleType}
-          onChange={handleSetApple}
-          disabled={isRunning}
-          testIdPrefix="footer"
-        />
-
-        <span className="h-6 w-px bg-border/80 hidden sm:inline-block" aria-hidden="true" />
-
-        {/* 3. 茶壶：单一滑动开关（开 = Yes，关 = No） */}
-        <TeapotToggle
-          checked={supplies.useTeapot}
-          onChange={handleSetTeapot}
-          disabled={isRunning}
-          testId="footer-teapot-switch"
-        />
-      </div>
-
-      {/* 4. 主执行按钮（无定时按钮） */}
-      <div className="flex items-center gap-2 shrink-0 ml-auto">
-        {isRunning ? (
-          <button
-            type="button"
-            data-testid="farming-stop-btn"
-            onClick={handleStopRunning}
-            className="mg-btn mg-btn--danger min-w-[126px]"
-          >
-            <StopCircle className="w-5 h-5" />
-            <span>停止</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            data-testid="farming-start-btn"
-            onClick={handleStartClick}
-            className="mg-btn mg-btn--primary min-w-[136px]"
-          >
-            <Play className="w-5 h-5" />
-            <span>开始刷取</span>
-          </button>
-        )}
-      </div>
-    </>
-  );
-
-  return (
-    <>
-      <FeaturePageShell
-        title="重复刷取"
-        main={mainContent}
-        rightSettings={
-          <TaskOptionDraft.Provider
-            value={{
-              values: farmingTask.optionValues,
-              setTaskOptionValue: (_, __, key, value) => write({ [key]: value }),
-            }}
-          >
-            {rightSettings}
-          </TaskOptionDraft.Provider>
-        }
-        rightSettingsTitle="战斗设置"
-        collapseRightSettings={Boolean(editingTarget)}
-        rightDrawerOpen={rightDrawerOpen}
-        onRightDrawerOpenChange={setRightDrawerOpen}
-        hideHeader
-        hideFooter={Boolean(editingTarget)}
-        mainFlush={Boolean(editingTarget)}
-        footer={footer}
-        testId="farming-page"
-      />
+      </section>
 
       <FarmingConfirmModal
         open={farmingConfirmOpen}
@@ -1938,29 +1378,64 @@ export function FarmingPage() {
         schemes={schemes}
         expectedSchemeHash={matchedScheme?.contentHash}
         onRefreshSchemes={loadSchemesStrict}
-        onJumpToEditor={(filename, tab) => {
-          const target = schemes.find((s) => s.filename === filename);
-          const label = target
-            ? duplicateNames.has(target.displayName)
-              ? `${target.displayName} (${target.filename})`
-              : target.displayName
-            : filename;
-          setFarmingConfirmOpen(false);
-          setEditingTarget({
-            filename,
-            displayName: label,
-            tab,
-            returnToConfirm: true,
-          });
-        }}
         onClose={() => setFarmingConfirmOpen(false)}
+      />
+
+      <FinaleConfigModal
+        open={finaleModalOpen && effectiveMode === 'finale'}
+        isRunning={isRunning}
+        finaleState={finaleState}
+        projectInterface={projectInterface}
+        supportsFinaleInventory={supportsFinaleInventory}
+        onStartLocationChange={(loc: FinaleStartLocation) => setFinaleStartLocation(loc)}
+        onToggleFullBoxSell={handleToggleFinaleFullBoxSell}
+        onToggleStar={handleToggleFinaleStar}
+        onToggleQpFull={(enabled) => setSwitch(FINALE_OPT.QP_FULL, enabled)}
+        onPointModeChange={(nextMode: FinalePointMode) => {
+          if (finaleState && finaleState.pointMode !== nextMode) {
+            setSelect(FINALE_OPT.POINT_MODE, nextMode);
+            setFinaleQuestOrderConfirmed(false);
+          }
+        }}
+        onKnownPointChange={(val) => {
+          setSelect(FINALE_OPT.KNOWN_POINT, val);
+          setFinaleQuestOrderConfirmed(false);
+        }}
+        onCustomPointChange={(val) => {
+          setInput(FINALE_OPT.CUSTOM_POINT, 'map_position_name', val);
+          setFinaleQuestOrderConfirmed(false);
+        }}
+        onQuestOrderChange={(val: FinaleQuestOrder | '') => {
+          if (val) {
+            setSelect(FINALE_OPT.QUEST_ORDER, val);
+            setFinaleQuestOrderConfirmed(true);
+          } else {
+            setFinaleQuestOrderConfirmed(false);
+          }
+        }}
+        onClose={() => setFinaleModalOpen(false)}
+      />
+
+      <SchemePaletteModal
+        open={schemePaletteOpen}
+        schemes={schemes}
+        selectedFilename={state.useScheme ? state.schemeSource.trim() : ''}
+        duplicateNames={duplicateNames}
+        loading={loadingSchemes}
+        disabled={isRunning}
+        onSelect={handleSelectScheme}
+        onRefresh={() => void loadSchemes()}
+        onNewScheme={() =>
+          setEditingTarget({ filename: '__new__', displayName: '新建编队方案' })
+        }
+        onClose={() => setSchemePaletteOpen(false)}
       />
 
       <ServantPickerModal
         open={bondPickerOpen}
         mode="multi"
         title="配置备选换上场从者"
-        subtitle="支持搜索、筛选、排序与多选；按选中顺序追加、去重并保存，超过 3 人也将完整传入"
+        subtitle="按选中顺序追加并保存"
         catalog={catalog}
         catalogLoading={catalogLoading}
         catalogError={catalogError}

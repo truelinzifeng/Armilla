@@ -1,17 +1,13 @@
-import { t } from 'i18next';
-import type { UnifiedBondPolicyState } from '@/services/maafgoFarmingService';
 import { useEffect, useRef, useState } from 'react';
-import { Ban, Check, ChevronUp, Sparkles, UserRound } from 'lucide-react';
+import { Ban, Check, Sparkles, UserRound } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import {
   ensureBackgroundGameDataRefresh,
   getAppleShortLabel,
   getBattleCatalogRevision,
   getEquipDisplayName,
-  getMysticCodeDisplayName,
   getServantDisplayName,
   isInvalidEquipId,
-  isInvalidMysticCodeId,
   isInvalidServantId,
   loadBattleCatalog,
   normalizeSchemeSlots,
@@ -22,6 +18,7 @@ import {
   type AppleCaseName,
   type BattleSchemeSummary,
   type GameDataRegion,
+  type UnifiedBondPolicyState,
 } from '@/services/maafgoFarmingService';
 
 interface MaafgoAssetImgProps {
@@ -74,6 +71,14 @@ export function MaafgoAssetImg({
   );
 }
 
+const APPLE_FALLBACK_META: Record<AppleCaseName, { kind: string; char: string }> = {
+  none: { kind: 'no', char: '无' },
+  gold: { kind: 'gold', char: '金' },
+  silver: { kind: 'silver', char: '银' },
+  copper: { kind: 'bronze', char: '铜' },
+  blue: { kind: 'blue', char: '蓝' },
+};
+
 interface ApplePopoverPickerProps {
   value: AppleCaseName;
   onChange: (value: AppleCaseName) => void;
@@ -82,8 +87,8 @@ interface ApplePopoverPickerProps {
 }
 
 /**
- * 苹果选择小按钮 + 向上展开小浮层（底栏与启动确认弹窗共用同一实现与数据）：
- * 仅含「不用、金苹果、银苹果、铜苹果、蓝苹果」，绝不含圣晶石与耗尽轮换。
+ * 苹果选择触发器 + 向上展开浮层（底座与确认弹窗共用，z-index: 90）：
+ * 仅含「不用、金苹果、银苹果、铜苹果、蓝苹果」，图标直连真实 FGO 原图，严禁圣晶石。
  */
 export function ApplePopoverPicker({
   value,
@@ -118,8 +123,34 @@ export function ApplePopoverPicker({
   const currentOpt =
     PERSONAL_APPLE_OPTIONS.find((item) => item.value === value) ?? PERSONAL_APPLE_OPTIONS[0];
 
+  const renderAppleIcon = (opt: (typeof PERSONAL_APPLE_OPTIONS)[number]) => {
+    const meta = APPLE_FALLBACK_META[opt.value];
+    if (!opt.assetId) {
+      return (
+        <span className="apple-icon" data-kind={meta.kind}>
+          <Ban className="w-2.5 h-2.5" />
+        </span>
+      );
+    }
+    return (
+      <span className="apple-img-wrap">
+        <MaafgoAssetImg
+          kind="apple"
+          id={opt.assetId}
+          alt={opt.label}
+          className="apple-img"
+          fallback={
+            <span className="apple-icon" data-kind={meta.kind}>
+              {meta.char}
+            </span>
+          }
+        />
+      </span>
+    );
+  };
+
   return (
-    <div className="relative" ref={rootRef}>
+    <div className="apple-picker" ref={rootRef}>
       <button
         type="button"
         data-testid={`${testIdPrefix}-apple-trigger`}
@@ -128,86 +159,47 @@ export function ApplePopoverPicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="mg-apple-btn"
+        className={`apple-trigger${testIdPrefix === 'confirm' ? ' apple-trigger--sm' : ''}`}
       >
-        <span className="mg-apple-btn__icon">
-          {currentOpt.assetId ? (
-            <MaafgoAssetImg
-              kind="apple"
-              id={currentOpt.assetId}
-              alt={currentOpt.label}
-              className={
-                testIdPrefix === 'footer' ? 'w-6 h-6 object-contain' : 'w-5 h-5 object-contain'
-              }
-              fallback={<span className="mg-apple-dot" data-kind={currentOpt.value} />}
-            />
-          ) : (
-            <Ban
-              className={
-                testIdPrefix === 'footer'
-                  ? 'w-4.5 h-4.5 text-text-muted'
-                  : 'w-4 h-4 text-text-muted'
-              }
-            />
-          )}
-        </span>
+        {renderAppleIcon(currentOpt)}
+        <span>{getAppleShortLabel(value)}</span>
         <span
-          className={
-            testIdPrefix === 'footer'
-              ? 'text-[14.5px] font-medium text-text-primary whitespace-nowrap'
-              : 'text-[13.5px] font-medium text-text-primary whitespace-nowrap'
-          }
+          aria-hidden="true"
+          style={{ fontSize: 10, color: 'var(--text-muted)', lineHeight: 1 }}
         >
-          {getAppleShortLabel(value)}
+          {open ? '▴' : '▾'}
         </span>
-        <ChevronUp
-          className={`w-3.5 h-3.5 text-text-muted transition-transform ${open ? '' : 'rotate-180'}`}
-        />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-label="选择体力恢复苹果"
-          data-testid={`${testIdPrefix}-apple-popover`}
-          className={`mg-apple-popover${testIdPrefix === 'confirm' ? ' mg-apple-popover--right' : ''}`}
-        >
-          {PERSONAL_APPLE_OPTIONS.map((opt) => {
-            const selected = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                data-testid={`${testIdPrefix}-apple-opt-${opt.value}`}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className="mg-apple-popover__item"
-                data-selected={selected ? 'true' : 'false'}
-              >
-                <span className="w-5 h-5 inline-flex items-center justify-center shrink-0">
-                  {opt.assetId ? (
-                    <MaafgoAssetImg
-                      kind="apple"
-                      id={opt.assetId}
-                      alt={opt.label}
-                      className="w-5 h-5 object-contain"
-                      fallback={<span className="mg-apple-dot" data-kind={opt.value} />}
-                    />
-                  ) : (
-                    <Ban className="w-4 h-4 text-text-muted" />
-                  )}
-                </span>
-                <span className="flex-1 text-left text-[13.5px]">{opt.label}</span>
-                {selected && <Check className="w-4 h-4 text-accent shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <div
+        role="listbox"
+        aria-label="选择体力恢复苹果"
+        data-testid={`${testIdPrefix}-apple-popover`}
+        className={`apple-popover${testIdPrefix === 'confirm' ? ' apple-popover--right' : ''}${open ? ' open' : ''}`}
+      >
+        {PERSONAL_APPLE_OPTIONS.map((opt) => {
+          const selected = opt.value === value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              role="option"
+              aria-selected={selected}
+              data-testid={`${testIdPrefix}-apple-opt-${opt.value}`}
+              data-selected={selected ? 'true' : 'false'}
+              onClick={() => {
+                onChange(opt.value);
+                setOpen(false);
+              }}
+              className={`apple-opt${selected ? ' active' : ''}`}
+            >
+              {renderAppleIcon(opt)}
+              <span>{opt.label}</span>
+              {selected && <Check className="w-3.5 h-3.5 apple-opt__check" />}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -217,43 +209,102 @@ interface TeapotToggleProps {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   testId: string;
+  label?: string;
 }
 
-/** 茶壶单一滑动开关（开 = Yes，关 = No；底栏与确认弹窗共用） */
-export function TeapotToggle({ checked, onChange, disabled = false, testId }: TeapotToggleProps) {
-  const isFooter = testId.startsWith('footer');
+/** 占星茶壶切面粉晶开关（.switch.armilla-sw--rose，底座与确认弹窗共用） */
+export function TeapotToggle({
+  checked,
+  onChange,
+  disabled = false,
+  testId,
+  label = '使用茶壶',
+}: TeapotToggleProps) {
+  const switchBtn = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      data-testid={testId}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="switch armilla-sw--rose"
+    />
+  );
+
+  if (!label) return switchBtn;
+
   return (
-    <label className="inline-flex items-center gap-2.5 select-none cursor-pointer">
-      <span
-        className={`${isFooter ? 'text-[14.5px] font-medium' : 'text-[13.5px]'} text-text-secondary whitespace-nowrap`}
-      >
-        使用茶壶
+    <label
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 7,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        userSelect: 'none',
+      }}
+    >
+      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+        {label}
       </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        data-testid={testId}
-        disabled={disabled}
-        onClick={() => onChange(!checked)}
-        className="mg-switch"
-      />
+      {switchBtn}
     </label>
   );
 }
 
 interface TeamPreviewStripProps {
-  replacements?: Record<number, number>;
   policy?: UnifiedBondPolicyState;
   scheme: BattleSchemeSummary | null;
   compact?: boolean;
+  linkedSlot?: number | null;
+  onHoverSlot?: (slotNum: number | null) => void;
+}
+
+interface BondTagItem {
+  label: string;
+  warn: boolean;
+}
+
+function buildConfirmBondTags(
+  slotNum: number,
+  isEmpty: boolean,
+  isSupport: boolean,
+  policy?: UnifiedBondPolicyState,
+): BondTagItem[] {
+  if (!policy || isEmpty || isSupport || policy.hasLegacyConflict) return [];
+  const tags: BondTagItem[] = [];
+  if (policy.tenPlusAction !== 'none' && policy.tenPlusSlots.includes(slotNum)) {
+    if (policy.tenPlusAction === 'flame') {
+      tags.push({ label: '10+ 梦火', warn: true });
+    } else if (policy.tenPlusAction === 'rotate') {
+      tags.push({ label: '10+ 换人', warn: false });
+    } else if (policy.tenPlusAction === 'stop') {
+      tags.push({ label: '10+ 停止', warn: false });
+    }
+  }
+  if (policy.nineAction !== 'off' && policy.nineSlots.includes(slotNum)) {
+    if (policy.nineAction === 'rotate') {
+      tags.push({ label: '9 级换人', warn: false });
+    } else if (policy.nineAction === 'stop') {
+      tags.push({ label: '9 级停止', warn: false });
+    }
+  }
+  return tags;
 }
 
 /**
- * 一行小队预览（前三后三区分 + 真实本地从者头像/礼装图/御主礼装 + 助战标记 + 空位）：
- * 缺图时显示可识别名称或 #ID，绝不捏造头像或错位补齐。
+ * 6 人 1:1 正方形头像预览条（前三 | 后三）：
+ * - 助战位统一顶标「助战」（禁用 冠/冠位）；
+ * - 层一（compact=false）严守 52×52px 纯头像框，支持与右翼号位方格双向悬停高亮；
+ * - 确认弹窗（compact=true）为 64×64px 正方形头像框 + 下方直挂生效羁绊标签。
  */
-export function TeamPreviewStrip({ scheme, policy, replacements, compact = false }: TeamPreviewStripProps) {
+export function TeamPreviewStrip({
+  scheme,
+  policy,
+  compact = false,
+  linkedSlot = null,
+  onHoverSlot,
+}: TeamPreviewStripProps) {
   const instance = useAppStore((s) => s.getActiveInstance());
   const selectedResource = useAppStore((s) => s.selectedResource);
   const projectInterface = useAppStore((s) => s.projectInterface);
@@ -277,30 +328,50 @@ export function TeamPreviewStrip({ scheme, policy, replacements, compact = false
   const frontSlots = slots.slice(0, 3);
   const backSlots = slots.slice(3, 6);
 
-  const renderSlot = (original: (typeof slots)[number]) => {
-    const incoming = original.svtId && !original.isSupport && replacements?.[original.index + 1];
-    const slot = incoming ? { ...original, svtId: incoming } : original;
-    const isEmpty = !slot.svtId && !slot.isSupport;
-    const tags: string[] = [];
-    if (policy && !isEmpty && !slot.isSupport && !policy.hasLegacyConflict) {
-      if (policy.nineSlots.includes(slot.index + 1) && policy.nineAction !== 'off')
-        tags.push('9' + t(policy.nineAction === 'stop' ? 'farmingDesk.stop' : 'farmingDesk.swap'));
-      if (policy.tenPlusSlots.includes(slot.index + 1) && policy.tenPlusAction !== 'none') {
-        const level =
-          policy.tenPlusLevels.join('/') ||
-          (policy.tenPlusAction === 'stop' ? '10+' : t('farmingDesk.max'));
-        tags.push(
-          level +
-            t(
-              policy.tenPlusAction === 'rotate'
-                ? 'farmingDesk.swap'
-                : policy.tenPlusAction === 'flame'
-                  ? 'farmingDesk.lantern'
-                  : 'farmingDesk.stop',
-            ),
-        );
-      }
+  const renderAvatarInner = (
+    slot: (typeof slots)[number],
+    isEmpty: boolean,
+    servantName: string,
+    isConfirm: boolean,
+  ) => {
+    const imgClass = isConfirm ? 'confirm-face__img' : 'pure-face__img';
+    const fallbackClass = isConfirm ? 'confirm-face__fallback' : 'pure-face__fallback';
+    const nameClass = isConfirm ? 'confirm-face__fallback-name' : 'pure-face__fallback-name';
+
+    if (isEmpty) {
+      return <span>空位</span>;
     }
+    if (slot.svtId) {
+      return (
+        <div className={isConfirm ? 'confirm-face__img-wrap' : 'pure-face__img-wrap'}>
+          <MaafgoAssetImg
+            kind="servant"
+            id={slot.svtId}
+            alt={servantName}
+            region={activeRegion}
+            revision={catalogRev}
+            className={imgClass}
+            fallback={
+              <div className={fallbackClass} data-testid={`team-slot-fallback-${slot.index}`}>
+                <UserRound className="w-4 h-4 opacity-60 shrink-0" />
+                <span className={nameClass}>{servantName}</span>
+              </div>
+            }
+          />
+        </div>
+      );
+    }
+    return (
+      <div className={fallbackClass}>
+        <Sparkles className="w-4 h-4 opacity-75 shrink-0" />
+        <span className={nameClass}>助战</span>
+      </div>
+    );
+  };
+
+  const renderSlot = (slot: (typeof slots)[number]) => {
+    const slotNum = slot.index + 1;
+    const isEmpty = !slot.svtId && !slot.isSupport;
     const servantInvalid = isInvalidServantId(slot.svtId);
     const equipInvalid = isInvalidEquipId(slot.equipId);
     const servantName = slot.svtId
@@ -309,7 +380,46 @@ export function TeamPreviewStrip({ scheme, policy, replacements, compact = false
         ? '不限从者'
         : '空位';
     const equipName = getEquipDisplayName(slot.equipId);
+    const title = isEmpty
+      ? `第 ${slotNum} 位：空位`
+      : `${slot.role === 'front' ? '前排' : '后备'} ${slotNum} 位：${servantName}${slot.isSupport ? '（助战）' : ''}${slot.equipId ? ` · ${equipName}${slot.equipLimitBreak ? '(满破)' : ''}` : ''}`;
 
+    if (compact) {
+      const tags = buildConfirmBondTags(slotNum, isEmpty, slot.isSupport, policy);
+      return (
+        <div
+          key={slot.index}
+          className="confirm-slot-col"
+          data-testid={`team-slot-${slot.index}`}
+          data-empty={isEmpty ? 'true' : 'false'}
+          data-support={slot.isSupport ? 'true' : 'false'}
+          data-invalid-servant={servantInvalid ? 'true' : 'false'}
+          data-invalid-equip={equipInvalid ? 'true' : 'false'}
+          title={title}
+        >
+          <div
+            className={`confirm-face${slot.isSupport ? ' confirm-face--sup' : ''}${isEmpty ? ' confirm-face--empty' : ''}`}
+          >
+            {renderAvatarInner(slot, isEmpty, servantName, true)}
+            {slot.isSupport && <span className="pure-face__sup">助战</span>}
+          </div>
+          {tags.length > 0 && (
+            <div className="confirm-bond-tags">
+              {tags.map((tag) => (
+                <span
+                  key={tag.label}
+                  className={`confirm-bond-pill${tag.warn ? ' confirm-bond-pill--warn' : ''}`}
+                >
+                  {tag.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const isLinked = linkedSlot === slotNum;
     return (
       <div
         key={slot.index}
@@ -318,138 +428,32 @@ export function TeamPreviewStrip({ scheme, policy, replacements, compact = false
         data-support={slot.isSupport ? 'true' : 'false'}
         data-invalid-servant={servantInvalid ? 'true' : 'false'}
         data-invalid-equip={equipInvalid ? 'true' : 'false'}
-        className={`mg-team-slot${compact ? ' mg-team-slot--compact' : ''}`}
-        title={
-          isEmpty
-            ? `第 ${slot.index + 1} 位：空位`
-            : `${slot.role === 'front' ? '前排' : '后备'} ${slot.index + 1} 位：${servantName}${slot.isSupport ? (slot.isGrand ? '（冠位助战）' : '（助战）') : ''}${slot.equipId ? ` · ${equipName}${slot.equipLimitBreak ? '(满破)' : ''}` : ''}`
-        }
+        title={title}
+        onMouseEnter={() => onHoverSlot?.(slotNum)}
+        onMouseLeave={() => onHoverSlot?.(null)}
+        className={`pure-face${slot.isSupport ? ' pure-face--sup' : ''}${isEmpty ? ' pure-face--empty' : ''}${isLinked ? ' linked' : ''}`}
       >
-        <div className="mg-team-slot__avatar">
-          {isEmpty ? (
-            <span className="text-[11px] text-text-muted">空位</span>
-          ) : slot.svtId ? (
-            <MaafgoAssetImg
-              kind="servant"
-              id={slot.svtId}
-              alt={servantName}
-              region={activeRegion}
-              revision={catalogRev}
-              className="w-full h-full object-cover"
-              fallback={
-                <div
-                  className="mg-team-slot__fallback"
-                  data-testid={`team-slot-fallback-${slot.index}`}
-                >
-                  <UserRound className="w-3.5 h-3.5 opacity-60 shrink-0" />
-                  <span className="truncate w-full text-center px-0.5">{servantName}</span>
-                </div>
-              }
-            />
-          ) : (
-            <div className="mg-team-slot__fallback">
-              <Sparkles className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span className="truncate w-full text-center px-0.5">助战</span>
-            </div>
-          )}
-
-          {incoming && <span className="mg-rotation-badge top-0">{t('runProgress.incoming')}</span>}
-          {slot.isSupport && (
-            <span className="mg-team-slot__sup-tag">{slot.isGrand ? '冠' : '助'}</span>
-          )}
-
-          {slot.equipId && !isEmpty && (
-            <span
-              className="mg-team-slot__equip"
-              title={`${equipName}${slot.equipLimitBreak ? '（满破）' : ''}`}
-            >
-              <MaafgoAssetImg
-                kind="equip"
-                id={slot.equipId}
-                alt={equipName}
-                region={activeRegion}
-                revision={catalogRev}
-                className="w-full h-full object-cover"
-                fallback={
-                  <span
-                    className={`text-[9px] font-semibold leading-none px-0.5 ${equipInvalid ? 'text-warning' : 'text-white'}`}
-                    title={
-                      equipInvalid
-                        ? `${equipName}（当前 ${activeRegion} 区服目录无此 ID，请核对方案）`
-                        : `${equipName}（有效条目，本地与缓存暂无图）`
-                    }
-                  >
-                    {equipInvalid ? '!' : '礼'}
-                  </span>
-                }
-              />
-              {slot.equipLimitBreak && <span className="mg-team-slot__lb-dot" title="满破" />}
-            </span>
-          )}
-        </div>
-
-        {tags.map((tag) => (
-          <span key={tag} className="mg-position-rule">
-            {tag}
-          </span>
-        ))}
-        {!compact && (
-          <div className="mg-team-slot__name" title={servantName}>
-            {isEmpty ? '空位' : servantName}
-          </div>
-        )}
+        {renderAvatarInner(slot, isEmpty, servantName, false)}
+        {slot.isSupport && <span className="pure-face__sup">助战</span>}
       </div>
     );
   };
 
+  if (compact) {
+    return (
+      <div className="confirm-team-pure" data-testid="confirm-team-preview">
+        <div className="confirm-team-group">{frontSlots.map(renderSlot)}</div>
+        <span className="confirm-team-div" aria-hidden="true" />
+        <div className="confirm-team-group">{backSlots.map(renderSlot)}</div>
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={`mg-team-strip${compact ? ' mg-team-strip--compact' : ''}`}
-      data-testid={compact ? 'confirm-team-preview' : 'active-team-preview'}
-    >
-      <div className="mg-team-group">
-        <span className="mg-team-group__label">前排</span>
-        <div className="mg-team-group__slots">{frontSlots.map(renderSlot)}</div>
-      </div>
-
-      <span className="mg-team-divider" aria-hidden="true" />
-
-      <div className="mg-team-group">
-        <span className="mg-team-group__label">后备</span>
-        <div className="mg-team-group__slots">{backSlots.map(renderSlot)}</div>
-      </div>
-
-      {scheme.mysticCodeId !== null && (
-        <>
-          <span className="mg-team-divider" aria-hidden="true" />
-          <div
-            className="mg-team-mc"
-            data-invalid-mystic={isInvalidMysticCodeId(scheme.mysticCodeId) ? 'true' : 'false'}
-            title={`${getMysticCodeDisplayName(scheme.mysticCodeId)}${scheme.mysticCodeLevel ? ` Lv.${scheme.mysticCodeLevel}` : ''}`}
-          >
-            <div className="mg-team-mc__icon">
-              <MaafgoAssetImg
-                kind="mystic"
-                id={scheme.mysticCodeId}
-                alt={getMysticCodeDisplayName(scheme.mysticCodeId)}
-                region={activeRegion}
-                revision={catalogRev}
-                className="w-full h-full object-cover"
-                fallback={
-                  <span className="text-[10px] font-medium text-text-secondary px-1 text-center leading-tight">
-                    御主
-                  </span>
-                }
-              />
-            </div>
-            {!compact && (
-              <span className="mg-team-mc__label">
-                {getMysticCodeDisplayName(scheme.mysticCodeId)}
-              </span>
-            )}
-          </div>
-        </>
-      )}
+    <div className="team-line-6" data-testid="active-team-preview">
+      <div className="team-line-6__group">{frontSlots.map(renderSlot)}</div>
+      <span className="team-line-6__div" aria-hidden="true" />
+      <div className="team-line-6__group">{backSlots.map(renderSlot)}</div>
     </div>
   );
 }

@@ -1,36 +1,27 @@
-import { t } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ChevronRight, Edit3, Play, X } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import {
+  applyFarmingEdits,
   buildFarmingSubmissionPlan,
+  editRunDraft,
   FARMING_OPT,
+  farmingChanges,
   FINALE_OPT,
   findActiveFarmingTask,
   listBattleSchemes,
+  resolveGameDataRegion,
   supportsFinaleFullBoxRecovery,
   validateFarmingState,
   type AppleCaseName,
   type BattleSchemeSummary,
-  type BondRotationModeName,
   type FarmingRunMode,
   type FarmingSubmissionPlan,
-  type StrategyModeName,
-  type SupportModeName,
+  type FinaleInventoryState,
 } from '@/services/maafgoFarmingService';
 import { taskStartService } from '@/services/taskStartService';
 import type { OptionValue } from '@/types/interface';
-import {
-  editRunDraft,
-  applyFarmingEdits,
-  farmingChanges,
-} from '@/services/maafgoFarmingService';
-import { OptionEditor, TaskOptionDraft } from '@/components/OptionEditor';
 import { ApplePopoverPicker, TeamPreviewStrip, TeapotToggle } from './MaafgoFarmingControls';
 import { BondCandidateAvatarGrid } from './BondRotationControls';
-import { resolveGameDataRegion } from '@/services/maafgoFarmingService';
-
-type SubEditorKind = 'support' | 'bond' | 'strategy' | null;
 
 interface FarmingConfirmModalProps {
   open: boolean;
@@ -38,8 +29,19 @@ interface FarmingConfirmModalProps {
   schemes: BattleSchemeSummary[];
   expectedSchemeHash?: string;
   onRefreshSchemes: () => Promise<BattleSchemeSummary[]>;
-  onJumpToEditor: (filename: string, tab: 'team' | 'turns' | 'save') => void;
+  onJumpToEditor?: (filename: string, tab: 'team' | 'turns' | 'save') => void;
   onClose: () => void;
+}
+
+function formatConfirmFinaleBurnScope(finaleState: FinaleInventoryState): string {
+  if (!finaleState.fullBoxSellEnabled) return '满仓停止任务（不自动变还）';
+  const stars: string[] = [];
+  if (finaleState.sell3) stars.push('3★');
+  if (finaleState.sell4) stars.push('4★');
+  if (finaleState.sell5) stars.push('5★');
+  const starText = stars.length > 0 ? `${stars.join(' + ')} 种火` : '未勾选星级';
+  const qpText = finaleState.qpFullContinue ? 'QP 满继续变还' : 'QP 满停止';
+  return `变还 ${starText}（${qpText}）`;
 }
 
 export function FarmingConfirmModal(props: FarmingConfirmModalProps) {
@@ -55,7 +57,6 @@ function FarmingDraftModal({
   schemes,
   expectedSchemeHash,
   onRefreshSchemes,
-  onJumpToEditor,
   onClose,
 }: FarmingConfirmModalProps) {
   const instance = useAppStore((s) => s.getActiveInstance());
@@ -69,7 +70,6 @@ function FarmingDraftModal({
   const finaleSell5Confirmed = useAppStore((s) => s.finaleSell5Confirmed);
   const finaleStartLocation = useAppStore((s) => s.finaleStartLocation);
 
-  const [activeSubEditor, setActiveSubEditor] = useState<SubEditorKind>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -81,19 +81,17 @@ function FarmingDraftModal({
   const changed = farmingChanges(original ?? {}, values);
   const dirty = Object.keys(changed).length > 0;
   const mounted = useRef(true);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
+
   const farmingTask = useMemo(() => base && { ...base, optionValues: values }, [base, values]);
-  const setTaskOptionValue = (
-    _instance: string,
-    _task: string,
-    key: string,
-    value: OptionValue,
-  ) => {
+
+  const setTaskOptionValue = (key: string, value: OptionValue) => {
     if (submittingRef.current) return;
     setValues((prev) => editRunDraft(prev, key, value, projectInterface?.option ?? {}));
   };
@@ -134,12 +132,8 @@ function FarmingDraftModal({
     finaleStartLocation,
   ]);
 
-  // Escape drops this run, including nested edits.
   useEffect(() => {
-    if (!open) {
-      setActiveSubEditor(null);
-      return;
-    }
+    if (!open) return;
     setConfirmError(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !submittingRef.current) {
@@ -149,7 +143,7 @@ function FarmingDraftModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, activeSubEditor, onClose]);
+  }, [open, onClose]);
 
   if (!open || !instance || !farmingTask || !plan) return null;
 
@@ -167,29 +161,14 @@ function FarmingDraftModal({
     finaleState: plan.finaleState,
     supportsFinaleInventory,
   });
-  const sellFive = plan.finaleState?.fullBoxSellEnabled && plan.finaleState.sell5;
+  const sellFive = Boolean(plan.finaleState?.fullBoxSellEnabled && plan.finaleState.sell5);
   const flame = state.bondPolicy.tenPlusAction === 'flame' && !state.bondPolicy.hasLegacyConflict;
-  const canEditLocalScheme = Boolean(matchedScheme && !matchedScheme.parseError);
-
-  // 点击「助战规则」「羁绊换人」「战斗策略」时：
-  // - 若当前生效来源是本地方案配置，直接进入原版应用内战斗工坊定位对应页签（严禁绕过工坊手写方案 JSON）；
-  // - 若当前处于任务覆盖，打开任务级选项覆盖面板（仅改任务选项，不写方案文件）。
-  const handleRuleRowClick = (kind: Exclude<SubEditorKind, null>) => {
-    const usesSchemeConfig =
-      (kind === 'support' && state.supportMode === '使用Chaldea配置') ||
-      (kind === 'bond' && state.bondRotationMode === 'inherit') ||
-      (kind === 'strategy' && state.strategyMode === 'editor');
-    if (canEditLocalScheme && matchedScheme && usesSchemeConfig) {
-      const targetTab = kind === 'strategy' ? 'turns' : 'team';
-      onJumpToEditor(matchedScheme.filename, targetTab);
-      return;
-    }
-    setActiveSubEditor(kind);
-  };
+  const conflicts = plan.effectiveBondRotationConflicts ?? [];
+  const hasRisk = sellFive || flame || conflicts.length > 0;
 
   const updateCount = (val: string) => {
     setConfirmError(null);
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.BATTLE_COUNT, {
+    setTaskOptionValue(FARMING_OPT.BATTLE_COUNT, {
       type: 'input',
       values: { battle_count: val },
     });
@@ -197,12 +176,11 @@ function FarmingDraftModal({
 
   const updateApple = (apple: AppleCaseName) => {
     setConfirmError(null);
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.APPLE, {
+    setTaskOptionValue(FARMING_OPT.APPLE, {
       type: 'select',
       caseName: apple,
     });
-    // 强制关闭旧耗尽接续
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.APPLE_FALLBACK, {
+    setTaskOptionValue(FARMING_OPT.APPLE_FALLBACK, {
       type: 'switch',
       value: false,
     });
@@ -210,38 +188,16 @@ function FarmingDraftModal({
 
   const updateTeapot = (useTeapot: boolean) => {
     setConfirmError(null);
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.TEAPOT, {
+    setTaskOptionValue(FARMING_OPT.TEAPOT, {
       type: 'select',
       caseName: useTeapot ? 'Yes' : 'No',
     });
   };
 
   const updateSkipStory = (skip: boolean) => {
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.SKIP_STORY, {
+    setTaskOptionValue(FARMING_OPT.SKIP_STORY, {
       type: 'switch',
       value: skip,
-    });
-  };
-
-  const updateSupportMode = (mode: SupportModeName) => {
-    const key = FARMING_OPT.SUPPORT_WITH_SCHEME;
-    setTaskOptionValue(instance.id, farmingTask.id, key, {
-      type: 'select',
-      caseName: mode,
-    });
-  };
-
-  const updateBondRotationMode = (mode: BondRotationModeName) => {
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.BOND_ROTATION, {
-      type: 'select',
-      caseName: mode,
-    });
-  };
-
-  const updateStrategyMode = (mode: StrategyModeName) => {
-    setTaskOptionValue(instance.id, farmingTask.id, FARMING_OPT.STRATEGY, {
-      type: 'select',
-      caseName: mode,
     });
   };
 
@@ -265,10 +221,10 @@ function FarmingDraftModal({
     }
 
     const current = findActiveFarmingTask(freshInst, mode);
-    const freshTask = current &&
-      current.id === farmingTask.id && { ...current, optionValues: values };
+    const freshTask =
+      current && current.id === farmingTask.id && { ...current, optionValues: values };
     if (!freshTask) {
-      setConfirmError(mode === 'finale' ? '未找到终章任务配置。' : '未找到重复刷取任务配置。');
+      setConfirmError(mode === 'finale' ? '未找到终章任务配置。' : '未找到周回刷取任务配置。');
       return;
     }
 
@@ -276,21 +232,20 @@ function FarmingDraftModal({
     setSubmitting(true);
     try {
       let freshSchemes: BattleSchemeSummary[];
-      {
+      try {
+        freshSchemes = await onRefreshSchemes();
+      } catch {
         try {
-          freshSchemes = await onRefreshSchemes();
-        } catch {
-          try {
-            freshSchemes = await listBattleSchemes();
-          } catch (refreshErr) {
-            const reason = refreshErr instanceof Error ? refreshErr.message : String(refreshErr);
-            setConfirmError(
-              `启动前刷新本地方案列表失败（${reason}），为防止使用过期配置已取消启动，请稍后重试。`,
-            );
-            return;
-          }
+          freshSchemes = await listBattleSchemes();
+        } catch (refreshErr) {
+          const reason = refreshErr instanceof Error ? refreshErr.message : String(refreshErr);
+          setConfirmError(
+            `启动前刷新本地方案列表失败（${reason}），为防止使用过期配置已取消启动，请稍后重试。`,
+          );
+          return;
         }
       }
+
       const freshPlan = buildFarmingSubmissionPlan({
         instance: freshInst,
         farmingTask: freshTask,
@@ -346,8 +301,9 @@ function FarmingDraftModal({
         setConfirmError('任务状态或配置已变化，请关闭后重新确认。');
         return;
       }
+
       const commitDraft = () => {
-        if (saveDefaults && dirty)
+        if (saveDefaults && dirty) {
           store.updateInstance(live.id, {
             selectedTasks: applyFarmingEdits(
               live.selectedTasks,
@@ -356,6 +312,7 @@ function FarmingDraftModal({
               latestState.projectInterface?.option ?? {},
             ),
           });
+        }
       };
 
       const captureHook = (
@@ -435,580 +392,250 @@ function FarmingDraftModal({
   };
 
   return (
-    <TaskOptionDraft.Provider value={{ values, setTaskOptionValue }}>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-[2px]"
-        data-testid="farming-confirm-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="启动确认"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !submitting) {
-            onClose();
-          }
-        }}
-      >
-        <div className="w-full max-w-[600px] max-h-[90vh] flex flex-col rounded-md border border-border bg-bg-secondary shadow-2xl overflow-hidden">
-          {/* 标题栏 */}
-          <div className="flex items-center justify-between px-5 py-3.5 border-b border-border shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              {activeSubEditor && (
-                <button
-                  type="button"
-                  data-testid="confirm-subeditor-back"
-                  onClick={() => setActiveSubEditor(null)}
-                  className="p-1 -ml-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-hover cursor-pointer"
-                  aria-label="返回确认摘要"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              )}
-              <h2 className="text-[17px] font-semibold text-text-primary truncate">
-                {activeSubEditor === 'support'
-                  ? '助战规则'
-                  : activeSubEditor === 'bond'
-                    ? '羁绊换人'
-                    : activeSubEditor === 'strategy'
-                      ? '战斗策略'
-                      : '确认开始刷取'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              data-testid="confirm-modal-close"
-              disabled={submitting}
-              onClick={onClose}
-              className="p-1.5 rounded-md text-text-muted hover:text-text-primary hover:bg-bg-hover transition-colors cursor-pointer"
-              aria-label="关闭"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {!activeSubEditor && (sellFive || flame) && (
-            <div
-              className="mg-callout mg-callout--warn mx-5 mt-3 !py-2 text-[13px] font-semibold shrink-0"
-              data-testid="confirm-risk"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              {sellFive && <span data-testid="confirm-sell5-warning">{t('farmingDesk.sell')}</span>}
-              {flame && (
-                <span data-testid="confirm-flame-warning">
-                  {t('farmingDesk.flame')} · {state.bondPolicy.tenPlusSlots.join('、')}{' '}
-                  {t('farmingDesk.slots')}
-                </span>
-              )}
-            </div>
-          )}
-          {/* 主体：默认确认视图 或 任务级选项覆盖面板（方案内字段一律经原版战斗工坊编辑） */}
-          {activeSubEditor ? (
-            <div
-              className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
-              data-testid={`confirm-subeditor-${activeSubEditor}`}
-            >
-              {activeSubEditor === 'support' && (
-                <>
-                  <div className="space-y-1.5">
-                    <div className="text-[13.5px] font-medium text-text-secondary">
-                      本次任务助战方式
-                    </div>
-                    <select
-                      data-testid="confirm-sub-support-mode"
-                      value={state.supportMode}
-                      onChange={(e) => updateSupportMode(e.target.value as SupportModeName)}
-                      className="mg-select w-full"
-                    >
-                      <option value="使用Chaldea配置">使用方案助战配置</option>
-                      <option value="首个助战">首个助战</option>
-                      <option value="自定义助战">自定义助战</option>
-                    </select>
-                  </div>
-
-                  {state.supportMode === '自定义助战' && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3">
-                      <OptionEditor
-                        instanceId={instance.id}
-                        taskId={farmingTask.id}
-                        optionKey={FARMING_OPT.SUPPORT_WITH_SCHEME}
-                      />
-                    </div>
-                  )}
-
-                  {canEditLocalScheme && matchedScheme && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-text-primary truncate">
-                          编辑方案内助战条件（{matchedScheme.displayName}）
-                        </div>
-                        <div className="text-[12px] text-text-muted mt-0.5">
-                          方案文件改动由原版战斗工坊校验并保存，返回后自动回到确认窗口
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="confirm-sub-jump-editor"
-                        onClick={() => onJumpToEditor(matchedScheme.filename, 'team')}
-                        className="mg-btn mg-btn--sm mg-btn--ghost shrink-0"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>在战斗工坊中编辑</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      data-testid="confirm-sub-done"
-                      onClick={() => setActiveSubEditor(null)}
-                      className="mg-btn mg-btn--sm mg-btn--primary"
-                    >
-                      完成
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {activeSubEditor === 'bond' && (
-                <>
-                  <div className="space-y-1.5">
-                    <div className="text-[13.5px] font-medium text-text-secondary">
-                      本次任务换人来源
-                    </div>
-                    <select
-                      data-testid="confirm-sub-bond-mode"
-                      value={state.bondRotationMode}
-                      onChange={(e) =>
-                        updateBondRotationMode(e.target.value as BondRotationModeName)
-                      }
-                      className="mg-select w-full"
-                    >
-                      <option value="inherit">沿用方案换人配置</option>
-                      <option value="custom">{t('farmingDesk.custom')}</option>
-                      <option value="off">本次关闭换人</option>
-                    </select>
-                  </div>
-
-                  {state.bondRotationMode === 'custom' && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3">
-                      <OptionEditor
-                        instanceId={instance.id}
-                        taskId={farmingTask.id}
-                        optionKey={FARMING_OPT.BOND_ROTATION}
-                      />
-                    </div>
-                  )}
-
-                  {canEditLocalScheme && matchedScheme && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-text-primary truncate">
-                          编辑方案内羁绊换人（{matchedScheme.displayName}）
-                        </div>
-                        <div className="text-[12px] text-text-muted mt-0.5">
-                          候选从者与触发条件统一在原版战斗工坊中维护
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="confirm-sub-jump-editor"
-                        onClick={() => onJumpToEditor(matchedScheme.filename, 'team')}
-                        className="mg-btn mg-btn--sm mg-btn--ghost shrink-0"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>在战斗工坊中编辑</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      data-testid="confirm-sub-done"
-                      onClick={() => setActiveSubEditor(null)}
-                      className="mg-btn mg-btn--sm mg-btn--primary"
-                    >
-                      完成
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {activeSubEditor === 'strategy' && (
-                <>
-                  <div className="space-y-1.5">
-                    <div className="text-[13.5px] font-medium text-text-secondary">
-                      本次任务策略来源
-                    </div>
-                    <select
-                      data-testid="confirm-sub-strategy-mode"
-                      value={state.strategyMode}
-                      onChange={(e) => updateStrategyMode(e.target.value as StrategyModeName)}
-                      className="mg-select w-full"
-                    >
-                      <option value="editor">沿用方案策略</option>
-                      <option value="default">内置默认补牌</option>
-                      <option value="manual">任务手动覆盖</option>
-                    </select>
-                  </div>
-
-                  {state.strategyMode === 'manual' && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3">
-                      <OptionEditor
-                        instanceId={instance.id}
-                        taskId={farmingTask.id}
-                        optionKey={FARMING_OPT.STRATEGY}
-                      />
-                    </div>
-                  )}
-
-                  {canEditLocalScheme && matchedScheme && (
-                    <div className="rounded-md border border-border bg-bg-tertiary/50 p-3.5 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-medium text-text-primary truncate">
-                          编辑方案战斗策略（{matchedScheme.displayName}）
-                        </div>
-                        <div className="text-[12px] text-text-muted mt-0.5">
-                          补牌预设、优先级与开局等牌目标统一在原版战斗工坊中维护
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="confirm-sub-jump-editor"
-                        onClick={() => onJumpToEditor(matchedScheme.filename, 'turns')}
-                        className="mg-btn mg-btn--sm mg-btn--ghost shrink-0"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>在战斗工坊中编辑</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      data-testid="confirm-sub-done"
-                      onClick={() => setActiveSubEditor(null)}
-                      className="mg-btn mg-btn--sm mg-btn--primary"
-                    >
-                      完成
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-              {(confirmError || validationError || battleEditorDirty) && (
-                <div className="mg-callout mg-callout--danger" data-testid="confirm-modal-error">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    {confirmError ||
-                      (battleEditorDirty
-                        ? '编队编辑器存在尚未保存的修改，请先保存或放弃后再启动。'
-                        : validationError)}
-                  </span>
-                </div>
-              )}
-
-              {/* 本次生效方案与小队预览 */}
-              <div className="rounded-md border border-border bg-bg-tertiary/60 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div
-                      className="text-[15px] font-semibold text-text-primary truncate"
-                      data-testid="confirm-scheme-label"
-                      title={
-                        matchedScheme
-                          ? `${matchedScheme.displayName} (${matchedScheme.filename})`
-                          : plan.schemeDisplayLabel
-                      }
-                    >
-                      {plan.schemeDisplayLabel}
-                    </div>
-                    {matchedScheme && (
-                      <div
-                        className="text-[12.5px] text-text-muted mt-0.5"
-                        data-testid="confirm-scheme-meta"
-                      >
-                        {matchedScheme.turnCount > 0
-                          ? `${matchedScheme.turnCount}${matchedScheme.extraTurnCount > 0 ? `+${matchedScheme.extraTurnCount}` : ''} 回合 · `
-                          : ''}
-                        前排 {matchedScheme.frontlineCount} 人 / 后备 {matchedScheme.backlineCount}{' '}
-                        人
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {mode === 'finale' && (
-                      <span className="mg-badge mg-badge--warn" data-testid="confirm-mode-badge">
-                        柱子战
-                      </span>
-                    )}
-                    <span className="mg-badge mg-badge--accent">{t('farmingDesk.check')}</span>
-                  </div>
-                </div>
-                {mode === 'finale' && plan.effectiveFullBoxText && (
-                  <div
-                    className="pt-2 border-t border-border/70 text-[12.5px] space-y-1 text-text-secondary"
-                    data-testid="confirm-finale-summary"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span>{t('farmingDesk.start')}</span>
-                      <strong>
-                        {plan.finaleState?.startLocation === 'support_or_team'
-                          ? '助战 / 编队页 · ' + t('farmingDesk.direct')
-                          : '主界面 / 地图 · ' + t('farmingDesk.navigate')}
-                      </strong>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-text-muted shrink-0">满仓处理</span>
-                      <span className="font-medium text-text-primary text-right">
-                        {plan.effectiveFullBoxText}
-                      </span>
-                    </div>
-                    {plan.finaleState?.needsTargetSelection && plan.effectiveReturnTargetText && (
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-text-muted shrink-0">
-                          {plan.finaleState?.fullBoxSellEnabled
-                            ? t('farmingDesk.back')
-                            : '目标关卡位置'}
-                        </span>
-                        <span className="font-medium text-text-primary text-right">
-                          {plan.finaleState?.fullBoxSellEnabled
-                            ? `${plan.effectiveReturnTargetText}（与「上次执行」冲突时停止）`
-                            : plan.effectiveReturnTargetText}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {matchedScheme && (
-                  <TeamPreviewStrip scheme={matchedScheme} policy={state.bondPolicy} compact />
-                )}
-              </div>
-
-              {/* 高频条件（与底栏共用实现与数据） */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[14px] font-medium text-text-primary">刷取场数</span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      data-testid="confirm-battle-count"
-                      value={state.battleCount}
-                      onChange={(e) =>
-                        updateCount(e.target.value.replace(/[^\d]/g, '').slice(0, 3))
-                      }
-                      className="mg-input w-20 text-center font-semibold"
-                    />
-                    <span className="text-[14px] text-text-secondary">场</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[14px] font-medium text-text-primary">体力恢复</span>
-                  <ApplePopoverPicker
-                    value={state.appleType}
-                    onChange={updateApple}
-                    testIdPrefix="confirm"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 pt-1">
-                  <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
-                    <TeapotToggle
-                      checked={state.useTeapot}
-                      onChange={updateTeapot}
-                      testId="confirm-teapot-switch"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
-                    <span className="text-[13.5px] text-text-secondary">跳过剧情</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={state.skipStory}
-                      data-testid="confirm-skip-story"
-                      onClick={() => updateSkipStory(!state.skipStory)}
-                      className="mg-switch"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 三个规则行：方案规则直接跳转原版战斗工坊，任务覆盖打开任务选项面板 */}
-              <div className="rounded-md border border-border divide-y divide-border overflow-hidden">
-                <button
-                  type="button"
-                  data-testid="confirm-row-support"
-                  onClick={() => handleRuleRowClick('support')}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-bg-hover transition-colors cursor-pointer"
-                >
-                  <span className="text-[13.5px] font-medium text-text-secondary shrink-0">
-                    助战规则
-                  </span>
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[13.5px] text-text-primary truncate">
-                      {plan.effectiveSupportText}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="confirm-row-bond"
-                  onClick={() => handleRuleRowClick('bond')}
-                  className="w-full px-3.5 py-2.5 text-left hover:bg-bg-hover transition-colors cursor-pointer space-y-1.5"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-[13.5px] font-medium text-text-secondary shrink-0">
-                      羁绊达成
-                    </span>
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[13px] text-text-primary text-right">
-                        {plan.effectiveBondTenPlusText}
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-                    </span>
-                  </div>
-                  {state.bondPolicy.nineAction !== 'off' && (
-                    <div className="flex items-center justify-between gap-3 text-[12px] text-text-secondary">
-                      <span className="text-text-muted shrink-0">升至 9 级</span>
-                      <span className="truncate">{plan.effectiveBondNineText}</span>
-                    </div>
-                  )}
-                  {plan.effectiveBondRotationConflicts &&
-                    plan.effectiveBondRotationConflicts.length > 0 && (
-                      <div
-                        className="text-[11.5px] text-warning leading-snug"
-                        data-testid="confirm-bond-conflicts"
-                      >
-                        {plan.effectiveBondRotationConflicts.join(' ')}
-                      </div>
-                    )}
-                </button>
-
-                {!!plan.effectiveBondRotationCandidateIds?.length && (
-                  <ConfirmReserves
-                    ids={plan.effectiveBondRotationCandidateIds}
-                    region={activeRegion}
-                  />
-                )}
-                <button
-                  type="button"
-                  data-testid="confirm-row-strategy"
-                  onClick={() => handleRuleRowClick('strategy')}
-                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-bg-hover transition-colors cursor-pointer"
-                >
-                  <span className="text-[13.5px] font-medium text-text-secondary shrink-0">
-                    战斗策略
-                  </span>
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[13.5px] text-text-primary truncate">
-                      {plan.effectiveStrategyText}
-                    </span>
-                    <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 底部操作按钮（仅在确认主视图显示） */}
-          {!activeSubEditor && (
-            <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-border bg-bg-tertiary/50 shrink-0">
-              {dirty && (
-                <label className="mr-auto text-xs text-text-secondary flex items-center gap-1.5 flex-wrap">
-                  {!saveDefaults && (
-                    <strong className="text-accent">{t('farmingDesk.temporary')}</strong>
-                  )}
-                  <input
-                    type="checkbox"
-                    data-testid="confirm-save-defaults"
-                    checked={saveDefaults}
-                    disabled={submitting}
-                    onChange={(e) => setSaveDefaults(e.target.checked)}
-                  />
-                  {t('farmingDesk.save')}
-                </label>
-              )}
-              <button
-                type="button"
-                data-testid="confirm-modal-cancel"
-                disabled={submitting}
-                onClick={onClose}
-                className="mg-btn mg-btn--ghost"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                data-testid="confirm-modal-submit"
-                disabled={submitting || Boolean(validationError) || battleEditorDirty}
-                onClick={() => void handleConfirmAndRun()}
-                className="mg-btn mg-btn--primary"
-              >
-                <Play className="w-4 h-4" />
-                <span>{submitting ? '正在校验…' : '确认并开始刷取'}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </TaskOptionDraft.Provider>
-  );
-}
-
-function ConfirmReserves({
-  ids,
-  region,
-}: {
-  ids: number[];
-  region: ReturnType<typeof resolveGameDataRegion>;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [overflow, setOverflow] = useState(false);
-  useEffect(() => {
-    const grid = host.current?.querySelector<HTMLElement>('.mg-bond-avatar-grid');
-    if (!grid) return;
-    const update = () => setOverflow(grid.scrollHeight > 125);
-    const observer = new ResizeObserver(update);
-    observer.observe(grid);
-    update();
-    return () => observer.disconnect();
-  }, [ids.length]);
-  return (
     <div
-      ref={host}
-      className="px-3.5 pb-2"
-      data-testid="confirm-bond-candidates"
-      data-expanded={expanded}
+      className="modal-backdrop"
+      data-testid="farming-confirm-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label="确认开始刷取"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose();
+        }
+      }}
     >
-      <div className="flex justify-between text-xs text-text-secondary mb-1">
-        <span>
-          {t('farmingDesk.reserves')} · {ids.length}
-        </span>
-        {overflow && (
+      <div className="modal modal--wide">
+        <div className="modal__head">
+          <strong style={{ fontSize: 15 }}>确认开始刷取</strong>
           <button
             type="button"
-            aria-expanded={expanded}
-            className="text-accent"
-            onClick={() => setExpanded(!expanded)}
+            data-testid="confirm-modal-close"
+            disabled={submitting}
+            onClick={onClose}
+            className="btn btn--sm btn--ghost"
+            aria-label="关闭"
           >
-            {t(expanded ? 'farmingDesk.collapse' : 'farmingDesk.expand')}
+            ✕
           </button>
-        )}
+        </div>
+
+        <div className="modal__body">
+          {/* 校验/阻塞错误 */}
+          {(confirmError || validationError || battleEditorDirty) && (
+            <div className="notice--warn" data-testid="confirm-modal-error">
+              <span>▲</span>
+              <span>
+                {confirmError ||
+                  (battleEditorDirty
+                    ? '编队编辑器存在尚未保存的修改，请先保存或放弃后再启动。'
+                    : validationError)}
+              </span>
+            </div>
+          )}
+
+          {/* 层 1：按需高危警示区 */}
+          {hasRisk && (
+            <div className="confirm-risk open" data-testid="confirm-risk">
+              {sellFive && <span data-testid="confirm-sell5-warning">▲ 满仓将变还 5★ 种火</span>}
+              {flame && (
+                <span data-testid="confirm-flame-warning">
+                  ▲ 10+ 羁绊将消耗梦火 · {state.bondPolicy.tenPlusSlots.join('、')} 号位
+                </span>
+              )}
+              {conflicts.length > 0 && (
+                <span data-testid="confirm-bond-conflicts">▲ {conflicts.join(' ')}</span>
+              )}
+            </div>
+          )}
+
+          {/* 层 2：核心规则核对区（6 枚 1:1 正方形头像直挂生效羁绊动作短标） */}
+          <div className="confirm-tier">
+            <div className="confirm-tier__label">
+              <span>编队与羁绊核对</span>
+            </div>
+            <div
+              className="card card-pad"
+              style={{
+                background: 'var(--bg-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div className="card-head">
+                <strong
+                  style={{ fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  data-testid="confirm-scheme-label"
+                  title={
+                    matchedScheme
+                      ? `${matchedScheme.displayName} (${matchedScheme.filename})`
+                      : plan.schemeDisplayLabel
+                  }
+                >
+                  {plan.schemeDisplayLabel}
+                </strong>
+                {mode === 'finale' && (
+                  <span className="badge badge--solid" data-testid="confirm-mode-badge">
+                    柱子战
+                  </span>
+                )}
+              </div>
+
+              {mode === 'finale' && plan.finaleState && (
+                <div className="confirm-finale-rows" data-testid="confirm-finale-summary">
+                  <div className="confirm-finale-row">
+                    <span>启动位置</span>
+                    <strong>
+                      {plan.finaleState.startLocation === 'support_or_team'
+                        ? '助战 / 编队页 · 直接开打'
+                        : '主界面 / 地图 · 先导航选关'}
+                    </strong>
+                  </div>
+                  <div className="confirm-finale-row">
+                    <span>满仓处理</span>
+                    <strong>{formatConfirmFinaleBurnScope(plan.finaleState)}</strong>
+                  </div>
+                  {plan.finaleState.needsTargetSelection && plan.effectiveReturnTargetText && (
+                    <div className="confirm-finale-row">
+                      <span>{plan.finaleState.fullBoxSellEnabled ? '变还后返回原关' : '目标关卡位置'}</span>
+                      <strong>{plan.effectiveReturnTargetText}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {matchedScheme && (
+                <TeamPreviewStrip scheme={matchedScheme} policy={state.bondPolicy} compact />
+              )}
+
+              {!!plan.effectiveBondRotationCandidateIds?.length && (
+                <div className="confirm-bench-strip open" data-testid="confirm-bond-candidates">
+                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)', flex: 'none' }}>
+                    候补 · {plan.effectiveBondRotationCandidateIds.length}
+                  </span>
+                  <BondCandidateAvatarGrid
+                    servantIds={plan.effectiveBondRotationCandidateIds}
+                    region={activeRegion}
+                    size="sm"
+                    testId="confirm-bond-avatar-grid"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 层 3：可临时修改区（2×2 网格） */}
+          <div className="confirm-tier">
+            <div className="confirm-tier__label">
+              <span>本次微调</span>
+              {dirty && (
+                <span style={{ color: 'var(--text-primary)' }}>已修改 · 仅本次生效</span>
+              )}
+            </div>
+            <div className="confirm-edit-zone">
+              <div className="param-row">
+                <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                  刷取场数
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    data-testid="confirm-battle-count"
+                    value={state.battleCount}
+                    onChange={(e) =>
+                      updateCount(e.target.value.replace(/[^\d]/g, '').slice(0, 3))
+                    }
+                    className="input input--num"
+                  />
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>场</span>
+                </div>
+              </div>
+
+              <div className="param-row">
+                <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                  体力恢复
+                </span>
+                <ApplePopoverPicker
+                  value={state.appleType}
+                  onChange={updateApple}
+                  testIdPrefix="confirm"
+                />
+              </div>
+
+              <div className="param-row">
+                <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                  使用茶壶
+                </span>
+                <TeapotToggle
+                  checked={state.useTeapot}
+                  onChange={updateTeapot}
+                  testId="confirm-teapot-switch"
+                  label=""
+                />
+              </div>
+
+              <div className="param-row">
+                <span className="param-row__label" style={{ color: 'var(--text-primary)' }}>
+                  跳过剧情
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={state.skipStory}
+                  data-testid="confirm-skip-story"
+                  onClick={() => updateSkipStory(!state.skipStory)}
+                  className="switch"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="modal__foot">
+          {dirty && (
+            <label
+              style={{
+                marginRight: 'auto',
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                data-testid="confirm-save-defaults"
+                checked={saveDefaults}
+                disabled={submitting}
+                onChange={(e) => setSaveDefaults(e.target.checked)}
+              />
+              <span>同时保存到常用配置</span>
+            </label>
+          )}
+          <button
+            type="button"
+            data-testid="confirm-modal-cancel"
+            disabled={submitting}
+            onClick={onClose}
+            className="btn"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            data-testid="confirm-modal-submit"
+            disabled={submitting || Boolean(validationError) || battleEditorDirty}
+            onClick={() => void handleConfirmAndRun()}
+            className="btn btn--primary"
+            style={{ height: 36, minWidth: 136, fontSize: 13.5 }}
+          >
+            {submitting ? '正在校验…' : '确认并开始刷取'}
+          </button>
+        </div>
       </div>
-      <BondCandidateAvatarGrid
-        servantIds={ids}
-        region={region}
-        size="sm"
-        testId="confirm-bond-avatar-grid"
-      />
     </div>
   );
 }

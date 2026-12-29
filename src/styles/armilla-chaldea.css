@@ -1,0 +1,269 @@
+/* ============================================================================
+ * Armilla 穹仪 ·「我的迦勒底」局部辅助样式（Wave 3C）
+ * 仅补充档案带状态条、工具栏紧凑控件尺寸、空态与增强版从者详情弹窗局部排版；
+ * 不覆盖 FGO 实机卡框与道具底框的原生视觉保护区。
+ * ============================================================================ */
+
+[data-armilla-scope="chaldea"] .btn--sm.btn--primary {
+  height: 28px;
+  min-width: auto;
+  padding: 0 12px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  border-radius: var(--radius-sm);
+}
+
+[data-armilla-scope="chaldea"] .btn--sm.btn--primary::after {
+  inset: 2px;
+  border-radius: 3px;
+}
+
+.ch-ledger__status {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ch-ledger__status:last-child {
+  border-bottom: 0;
+}
+
+.ch-ledger__status-msg {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.ch-ledger__status-msg--error {
+  color: var(--gem-ruby-deep);
+  font-weight: 500;
+}
+
+.ch-ledger__progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  overflow: hidden;
+  accent-color: var(--gem-sapphire);
+}
+
+.ch-face-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-face-meter__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ch-toolbar__filters .ch-filter-search {
+  width: 186px;
+  min-width: 140px;
+  height: 28px;
+  font-size: 12.5px;
+}
+
+.ch-toolbar__filters .ch-filter-select {
+  height: 28px;
+  font-size: 12.5px;
+}
+
+.ch-toolbar__filters .armilla-chip--grand {
+  height: 28px;
+  min-width: 48px;
+  font-size: 12px;
+}
+
+.ch-mat-toggle {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.ch-mat-count {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-empty-state {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ch-empty-state__sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ch-empty-gallery {
+  padding: 36px 0;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* 增强版从者详情与灵基头像切换弹窗 */
+.ch-face-modal {
+  max-width: 440px;
+}
+
+.ch-face-hero__thumb {
+  width: 66px;
+  flex: none;
+}
+
+.ch-face-hero__thumb .fgo-card {
+  width: 66px;
+  cursor: default;
+}
+
+.ch-face-hero__thumb .fgo-card:hover {
+  transform: none;
+}
+
+.ch-face-hero__thumb .fgo-card__hover-tip {
+  display: none;
+}
+
+.ch-face-hero__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ch-face-hero__headline {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ch-face-hero__frame {
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.ch-face-hero__stats {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-face-skills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.ch-face-skills__label {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ch-skill-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.ch-stage-thumb {
+  overflow: hidden;
+}
+
+.ch-stage-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ch-stage-btn__label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 抓包设置与说明弹窗 */
+.ch-settings-modal {
+  max-width: 480px;
+}
+
+.ch-settings-body {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.ch-settings-guide {
+  color: var(--text-primary);
+}
+
+.ch-settings-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ch-settings-privacy {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ch-settings-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.ch-settings-path-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ch-settings-path-val {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-muted);
+}

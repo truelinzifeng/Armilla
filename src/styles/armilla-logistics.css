@@ -1,0 +1,188 @@
+/* ============================================================================
+ * Armilla 穹仪 · 后勤整理与更多功能局部补充样式（Wave 3B 专属，严禁覆盖全局主题层）
+ * ============================================================================ */
+
+/* 后勤整理：确保壳层填满父容器高度 */
+.armilla-logistics-root {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 左侧竖栏运行中锁定提示 */
+.logistics-rail .rail-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+.logistics-rail .rail-item.active:disabled {
+  opacity: 1;
+}
+
+/* 搓丸子：保留对象立绘图与防溢出控制 */
+.keep-tile {
+  max-width: 100%;
+}
+.keep-tile__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.keep-tile__drawer-input {
+  width: 48px;
+  height: 28px;
+  padding: 0 4px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.keep-tile.counted .keep-tile__drawer {
+  max-width: 92px;
+}
+
+/* 搓丸子：校验提示条（复用红宝石警戒视觉，紧凑不占位） */
+.logistics-inline-error {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ruby-border);
+  border-left: 3.5px solid var(--gem-ruby);
+  background: var(--ruby-mist);
+  color: var(--gem-ruby-deep);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 强化从者：目标头像与实机前置提示 */
+.up-face-lg {
+  overflow: hidden;
+  position: relative;
+}
+.up-face-lg__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.up-servant-info {
+  flex: 1;
+  min-width: 0;
+}
+.up-servant-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.up-servant-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.up-prereq-note {
+  margin-top: 2px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 选卡弹窗：头像与列表项 */
+.picker-avatar {
+  overflow: hidden;
+  position: relative;
+}
+.picker-avatar__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.picker-item__meta {
+  min-width: 0;
+  flex: 1;
+}
+.picker-item__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-item__sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-item.is-selected {
+  border-color: var(--gem-emerald);
+  background: var(--gem-emerald-soft);
+}
+
+/* 运行简报浮窗 */
+.brief-cell--full {
+  grid-column: 1 / -1;
+}
+.brief-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 更多功能：三列等高页内 OptionEditor 与方案行适配 */
+.armilla-more-root {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.more-card__options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.more-card__subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.more-card__action-btn {
+  height: 36px;
+  min-width: 116px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+.more-scheme-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.more-placeholder-card {
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+}
+.more-trial-body {
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
