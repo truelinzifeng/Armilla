@@ -5,10 +5,11 @@ import type {
   SchedulePolicy,
   SelectedTask,
 } from '@/types/interface';
+import { disableOneKeyCollection, SERVANT_UP_TASK_NAME } from '@/services/servantUpService';
 import { generateId, initializeAllOptionValues } from '@/stores/helpers';
 import { isTaskSelectedForRun, type TaskRunFilterOptions } from './taskRunFilter';
 
-export type FeaturePageId = 'farming' | 'lottery' | 'fp_ce' | 'account' | 'more' | 'custom';
+export type FeaturePageId = 'farming' | 'batch' | 'lottery' | 'fp_ce' | 'account' | 'more' | 'custom';
 
 export interface FeatureNavItem {
   id: 'farming' | 'lottery' | 'fp_ce' | 'account';
@@ -29,7 +30,23 @@ export const FEATURE_NAV_ITEMS: readonly { id: Exclude<FeaturePageId, 'custom'>;
   { id: 'more', label: '更多' },
 ] as const;
 
-export const DEFAULT_FEATURE_PAGE: FeaturePageId = 'farming';
+export const DEFAULT_FEATURE_PAGE = 'farming' as const;
+
+export type BatchPage = 'lottery' | 'expball' | 'servant_up';
+export const BATCH_TASKS = {
+  lottery: '整理礼物盒',
+  expball: '搓丸子',
+  servant_up: SERVANT_UP_TASK_NAME,
+} as const;
+
+export function normalizeFeaturePageId(value: unknown, subpage?: BatchPage) {
+  if (value === 'lottery' || value === 'fp_ce' || value === 'batch') {
+    const selected: BatchPage =
+      value === 'batch' ? (subpage ?? 'lottery') : value === 'fp_ce' ? 'expball' : 'lottery';
+    return { page: 'batch' as const, subpage: selected };
+  }
+  return { page: isValidFeaturePageId(value) ? value : DEFAULT_FEATURE_PAGE, subpage: null };
+}
 
 /** 合并功能键：幕间与强化（统一封装 自动幕间副本 + 挑战强化本 + 共享 地图导航） */
 export const INTERLUDE_STRENGTHEN_KEY = 'interlude_strengthen';
@@ -53,6 +70,7 @@ export function isSingleInstanceFeatureNav(projectInterface: ProjectInterface | 
 }
 
 export function getFeaturePageLabel(pageId: FeaturePageId): string {
+  if (pageId === 'batch') return '后勤整理';
   if (pageId === 'custom') return '已加功能';
   return FEATURE_NAV_ITEMS.find((item) => item.id === pageId)?.label ?? '重复刷取';
 }
@@ -60,6 +78,7 @@ export function getFeaturePageLabel(pageId: FeaturePageId): string {
 export function isValidFeaturePageId(value: unknown): value is FeaturePageId {
   return (
     value === 'farming' ||
+    value === 'batch' ||
     value === 'lottery' ||
     value === 'fp_ce' ||
     value === 'account' ||
@@ -78,7 +97,7 @@ const FARMING_TASK_NAMES = new Set<string>([
 
 const LOTTERY_TASK_NAMES = new Set<string>(['整理礼物盒']);
 
-const FP_CE_TASK_NAMES = new Set<string>(['搓丸子', '免费友情10连']);
+const FP_CE_TASK_NAMES = new Set<string>(['搓丸子']);
 
 /**
  * 原版两套「日常全流程」预设中的自动打卡/开关机任务：
@@ -98,13 +117,12 @@ export const RETIRED_DAILY_ROUTINE_TASK_NAMES = new Set<string>([
 /**
  * 从个人功能库、侧栏、旧目录和可执行范围中移除的任务
  * （保留上游实现与用户旧配置数据，不删除上游定义）：
- * - 第四轮移除的独立养成任务（不影响「挑战强化本」或友情页内部「自动喂从者」）；
  * - 收尾阶段移除的「自动推主线（含 beta）」「迦勒底之门」「自动抽护符」「日常战斗」。
  */
 export const REMOVED_PERSONAL_TRAINING_TASK_NAMES = new Set<string>([
   '技能升级',
   '被动升级',
-  '强化从者',
+  '免费友情10连',
   '自动推主线',
   '自动推主线（beta）',
   '迦勒底之门',
@@ -119,6 +137,7 @@ export const EXCLUDED_FROM_MORE_LIBRARY = new Set<string>([
   ...FARMING_TASK_NAMES,
   ...LOTTERY_TASK_NAMES,
   ...FP_CE_TASK_NAMES,
+  SERVANT_UP_TASK_NAME,
   ...RETIRED_DAILY_ROUTINE_TASK_NAMES,
   ...REMOVED_PERSONAL_TRAINING_TASK_NAMES,
   MAP_NAV_TASK_NAME,
@@ -133,13 +152,13 @@ export const EXCLUDED_FROM_MORE_LIBRARY = new Set<string>([
 
 /** 需要可选内置地图导航（从主界面出发前往章节）的功能键 */
 export const FEATURES_WITH_MAP_NAV_SUPPORT = new Set<string>([
-  '自动清free本',
   '自动主线物语',
 ]);
 
 /** 按任务名映射到四个标准功能分类（不改动上游 interface.json 结构） */
 export function getTaskFeaturePage(taskName: string): Exclude<FeaturePageId, 'custom'> {
   if (FARMING_TASK_NAMES.has(taskName)) return 'farming';
+  if (taskName === SERVANT_UP_TASK_NAME) return 'batch';
   if (LOTTERY_TASK_NAMES.has(taskName)) return 'lottery';
   if (FP_CE_TASK_NAMES.has(taskName)) return 'fp_ce';
   return 'more';
@@ -151,6 +170,9 @@ export function filterTasksForFeaturePage(
   pageId: FeaturePageId,
 ): SelectedTask[] {
   if (pageId === 'custom') return [];
+  if (pageId === 'batch') {
+    return tasks.filter(task => Object.values(BATCH_TASKS).some(name => name === task.taskName));
+  }
   return tasks.filter((task) => getTaskFeaturePage(task.taskName) === pageId);
 }
 
@@ -163,34 +185,17 @@ export interface PersonalLibraryFeature {
   taskNames: string[];
   isMergedInterludeStrengthen?: boolean;
   supportsMapNav?: boolean;
+  disabledReason?: string;
 }
 
-const PREFERRED_LIBRARY_ORDER: readonly string[] = [
-  INTERLUDE_STRENGTHEN_KEY,
-  '自动清free本',
-  '自动主线物语',
-  '终章',
-  '冠位戴冠战',
-  '大活动',
-  '小活动',
-  'Chaldea自动编队',
-  '当前编队羁绊补齐',
-];
+export const CHALDEA_FORMATION_TASK_NAME = 'Chaldea 自动编队';
+const TRIAL = '地狱的试炼';
+const MORE_TASKS = ['自动主线物语', CHALDEA_FORMATION_TASK_NAME, TRIAL];
 
-/** 明确固定排在「更多」可见列表最后的功能键（移回时亦置底） */
-const BOTTOM_PINNED_LIBRARY_KEYS = new Set<string>(['地狱的试炼']);
+export function isRunnablePersonalFeatureKey(key: string): boolean {
+  return key === INTERLUDE_STRENGTHEN_KEY || (MORE_TASKS.includes(key) && key !== TRIAL);
+}
 
-const FRIENDLY_LABELS: Record<string, string> = {
-  [INTERLUDE_STRENGTHEN_KEY]: '幕间与强化',
-  自动清free本: '自动清 Free 本',
-};
-
-/**
- * 构建去重后的个人「更多」功能库清单：
- * - 自动合并「自动幕间副本」「挑战强化本」与「地图导航（幕间/强化本）」为单一「幕间与强化」条目；
- * - 移除「技能升级」「被动升级」「强化从者」与固定三页/已退出日常任务；
- * - 收纳上游 interface.json 中其余可保留业务，去重并按清晰顺序排列。
- */
 export function buildPersonalFeatureLibrary(
   pi: ProjectInterface | null,
   existingTasks: SelectedTask[] = [],
@@ -225,28 +230,17 @@ export function buildPersonalFeatureLibrary(
     candidateTaskNames.add(t.taskName);
   }
 
-  for (const name of candidateTaskNames) {
-    if (EXCLUDED_FROM_MORE_LIBRARY.has(name)) continue;
-    if (name.startsWith('__MXU_')) continue;
-    if (byKey.has(name)) continue;
+  for (const name of MORE_TASKS) {
+    if (!candidateTaskNames.has(name)) continue;
     byKey.set(name, {
       key: name,
-      label: FRIENDLY_LABELS[name] ?? name,
+      label: name,
       taskNames: [name],
       supportsMapNav: FEATURES_WITH_MAP_NAV_SUPPORT.has(name),
+      ...(name === TRIAL ? { disabledReason: '尚未开启' } : {}),
     });
   }
-
-  const rankOf = (key: string): number => {
-    if (BOTTOM_PINNED_LIBRARY_KEYS.has(key)) return Number.MAX_SAFE_INTEGER;
-    const idx = PREFERRED_LIBRARY_ORDER.indexOf(key);
-    return idx === -1 ? 999 : idx;
-  };
-
-  return Array.from(byKey.values()).sort((a, b) => {
-    const diff = rankOf(a.key) - rankOf(b.key);
-    return diff !== 0 ? diff : a.label.localeCompare(b.label, 'zh-CN');
-  });
+  return Array.from(byKey.values());
 }
 
 /** 校验稳定功能键是否在个人模式下被允许加入左栏/执行 */
@@ -255,8 +249,7 @@ export function isAllowedPersonalFeatureKey(
   pi: ProjectInterface | null,
   existingTasks: SelectedTask[] = [],
 ): boolean {
-  if (REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(key)) return false;
-  if (EXCLUDED_FROM_MORE_LIBRARY.has(key) && key !== INTERLUDE_STRENGTHEN_KEY) return false;
+  if (!isRunnablePersonalFeatureKey(key)) return false;
   return buildPersonalFeatureLibrary(pi, existingTasks).some((item) => item.key === key);
 }
 
@@ -265,8 +258,7 @@ export function getPersonalFeatureKeyForTask(taskName: string): string | null {
   if (taskName === INTERLUDE_TASK_NAME || taskName === STRENGTHEN_TASK_NAME) {
     return INTERLUDE_STRENGTHEN_KEY;
   }
-  if (EXCLUDED_FROM_MORE_LIBRARY.has(taskName)) return null;
-  return taskName;
+  return MORE_TASKS.includes(taskName) ? taskName : null;
 }
 
 /**
@@ -335,7 +327,8 @@ export function buildCustomFeatureRunPlan(params: {
     preferredNavTaskId = null,
   } = params;
 
-  if (REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(featureKey)) {
+  if (featureKey === TRIAL) return { taskIds: [], error: '尚未开启' };
+  if (!isRunnablePersonalFeatureKey(featureKey)) {
     return { taskIds: [], error: `独立任务「${featureKey}」已从个人可执行范围移除。` };
   }
 
@@ -426,7 +419,13 @@ export function buildCustomFeatureRunPlan(params: {
 export function buildFeaturePageRunOptions(
   tasks: SelectedTask[],
   pageId: FeaturePageId,
+  subpage?: BatchPage,
 ): TaskRunFilterOptions {
+  // A shared logistics page must never start all three workflows together.
+  if (pageId === 'batch') {
+    const task = subpage && tasks.find(t => t.taskName === BATCH_TASKS[subpage]);
+    return task ? { singleTaskId: task.id } : { allowedTaskIds: [] };
+  }
   if (pageId === 'account' || pageId === 'more' || pageId === 'custom') {
     return { allowedTaskIds: [] };
   }
@@ -473,18 +472,21 @@ interface DefaultSeedSpec {
   expanded: boolean;
 }
 
+const SERVANT_UP_SEED = { taskName: SERVANT_UP_TASK_NAME, enabled: false, expanded: true };
+
 const CORE_PAGE_SEEDS: readonly DefaultSeedSpec[] = [
   { taskName: '芥雏子学姐连续代打', enabled: true, expanded: true },
   { taskName: '整理礼物盒', enabled: true, expanded: true },
   { taskName: '搓丸子', enabled: true, expanded: true },
+  SERVANT_UP_SEED,
 ];
 
 const MORE_PAGE_DEFAULT_SEEDS: readonly DefaultSeedSpec[] = [
   { taskName: MAP_NAV_TASK_NAME, enabled: false, expanded: false },
   { taskName: INTERLUDE_TASK_NAME, enabled: false, expanded: false },
   { taskName: STRENGTHEN_TASK_NAME, enabled: false, expanded: false },
-  { taskName: '自动清free本', enabled: false, expanded: false },
-  { taskName: '自动推主线（beta）', enabled: false, expanded: false },
+  { taskName: '自动主线物语', enabled: false, expanded: false },
+  { taskName: CHALDEA_FORMATION_TASK_NAME, enabled: false, expanded: false },
   { taskName: '终章', enabled: false, expanded: false },
 ];
 
@@ -500,9 +502,16 @@ function createSeededTask(
     id: generateId(),
     taskName: taskDef.name,
     enabled: spec.enabled,
-    optionValues,
+    optionValues: spec.taskName === SERVANT_UP_TASK_NAME || spec.taskName === BATCH_TASKS.lottery
+      ? { ...optionValues, ...disableOneKeyCollection() } : optionValues,
     expanded: spec.expanded,
   };
+}
+
+export function seedMissingServantUpTask(pi: ProjectInterface, instance: Instance): Instance {
+  if (instance.selectedTasks.some(task => task.taskName === SERVANT_UP_TASK_NAME)) return instance;
+  const seed = createSeededTask(pi, SERVANT_UP_SEED);
+  return seed ? { ...instance, selectedTasks: [...instance.selectedTasks, seed] } : instance;
 }
 
 /** 全新安装（instances 为空）时生成单一运行实例的默认任务集 */
@@ -677,6 +686,7 @@ export function consolidateInstancesToSingle(
     farming: 0,
     lottery: 1,
     fp_ce: 2,
+    batch: 3,
     account: 3,
     more: 4,
   };

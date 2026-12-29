@@ -339,8 +339,9 @@ test('Round 4 feature library excludes removed training tasks, merges interlude+
   assert.ok(!keys.includes('挑战强化本'));
 
   assert.ok(keys.includes(nav.INTERLUDE_STRENGTHEN_KEY));
-  assert.ok(keys.includes('自动清free本'));
-  assert.ok(keys.includes('冠位戴冠战'));
+  assert.deepEqual(keys, [nav.INTERLUDE_STRENGTHEN_KEY]);
+  assert.ok(!keys.includes('自动清free本'));
+  assert.ok(!keys.includes('冠位戴冠战'));
 
   const blockedPlan = nav.buildCustomFeatureRunPlan({
     featureKey: '技能升级',

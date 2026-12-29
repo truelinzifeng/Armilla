@@ -396,8 +396,8 @@ test('Suite A1: Pillar Battle v2.0.66 supports all 7 non-empty 3★/4★/5★ co
     assert.equal(keys.includes(removed), false, `${removed} must be excluded from More library`);
   }
   assert.equal(keys.includes('自动主线物语'), true);
-  assert.equal(keys.includes('终章'), true);
-  assert.equal(keys.includes('自动清free本'), true);
+  assert.deepEqual(keys, ['interlude_strengthen', '自动主线物语', 'Chaldea 自动编队', '地狱的试炼']);
+  assert.equal(lib.at(-1)?.disabledReason, '尚未开启');
   assert.equal(keys[keys.length - 1], '地狱的试炼', '地狱的试炼 must always rank last in More library');
 });
 
@@ -640,7 +640,7 @@ test('Suite A6: Expball auto-feed servant/level validation & Pillar Battle Bond 
   assert.equal(farming.validateFeedTargetLevel('121').valid, false);
   assert.equal(farming.validateFeedTargetLevel('').valid, false);
 
-  // 2. Expball safety guard blocks missing servant or invalid level, allows valid test_servant & off-state
+  // 2. Legacy servant feeding and test mode are blocked even for valid IDs.
   const feedTaskBase: SelectedTask = {
     id: 'task-fpce-1',
     taskName: '搓丸子',
@@ -671,7 +671,7 @@ test('Suite A6: Expball auto-feed servant/level validation & Pillar Battle Bond 
   });
   assert.equal(
     supportPolicy.validatePersonalModeTaskSafety(feedTaskBase, goodTestServantWire).safe,
-    true,
+    false,
   );
 
   // Off preserves selection in optionValues while levelup=false passes safety cleanly
@@ -742,7 +742,8 @@ test('Suite A6: Expball auto-feed servant/level validation & Pillar Battle Bond 
     finaleSell5Confirmed: false,
     finaleStartLocation: 'support_or_team',
   });
-  assert.ok(plan.effectiveBondRotationText.includes('指定 10 级'));
+  assert.ok(!plan.effectiveBondRotationText.includes('指定 10 级'));
+  assert.ok(plan.effectiveBondRotationText.includes('自动留图'));
   assert.ok(plan.effectiveBondRotationText.includes('4、5、6 号位'));
   assert.equal(plan.effectiveBondRotationCandidates?.length, 5);
 
@@ -750,9 +751,9 @@ test('Suite A6: Expball auto-feed servant/level validation & Pillar Battle Bond 
   const rotAttach = wire['原生自动战斗_多次入口']?.attach;
   assert.ok(rotAttach, 'repeat entry attach must be present');
   assert.equal(rotAttach.bond_rotation_mode, 'custom');
-  assert.equal(rotAttach.bond_rotation_max, false);
+  assert.equal(rotAttach.bond_rotation_max, true);
   assert.equal(rotAttach.bond_rotation_nine, false);
-  assert.deepEqual(rotAttach.bond_rotation_levels, [10, 11]);
+  assert.deepEqual(rotAttach.bond_rotation_levels, []);
   assert.equal(rotAttach.bond_rotation_slot_1, false);
   assert.equal(rotAttach.bond_rotation_slot_2, false);
   assert.equal(rotAttach.bond_rotation_slot_3, false);
@@ -800,10 +801,482 @@ test('本地方案仅授权 6 号位，确认摘要、下发及安全校验一�
   assert.deepEqual(plan.effectiveBondRotationCandidateIds, [100100, 100200]);
   assert.equal(attach.bond_rotation_mode, 'inherit');
   assert.deepEqual(attach.bond_ten_plus_slots, [6]);
-  assert.deepEqual(attach.bond_ten_plus_levels, [10]);
+  assert.deepEqual(attach.bond_ten_plus_levels, []);
+  assert.equal(attach.bond_ten_plus_explicit, true);
   const safe = () => supportPolicy.validatePersonalModeTaskSafety(
     task, JSON.stringify(wire), undefined, farming.parseSchemeBondRotation(scheme)).safe;
   assert.equal(safe(), true);
   attach.bond_ten_plus_slots = [4, 5, 6];
   assert.equal(safe(), false);
+});
+
+const select = (caseName: string) => ({ type: 'select' as const, caseName });
+const toggle = (value: boolean) => ({ type: 'switch' as const, value });
+function waveTask(taskName: string, optionValues: SelectedTask['optionValues'] = {}): SelectedTask {
+  return { id: taskName, taskName, optionValues, enabled: true, expanded: false };
+}
+
+// Run the real PI generator between the same two safety layers as Toolbar.
+async function prepareWire(pi: ProjectInterface, original: SelectedTask) {
+  const { generateTaskPipelineOverride } = await server.ssrLoadModule(
+    '/src/utils/pipelineOverride.ts',
+  );
+  const task = supportPolicy.sanitizeTaskForPersonalMode(original, pi);
+  const raw = generateTaskPipelineOverride(task, pi, '安卓设备', '官服');
+  const guarded = supportPolicy.applyPersonalModePipelineGuards(raw, task);
+  const wire = mergeWireLayers(guarded);
+  const check = () => supportPolicy.validatePersonalModeTaskSafety(task, JSON.stringify(wire));
+  return { task, wire, check, guarded };
+}
+
+test('T1/T4 PI 指定从者、筛选模板、补领及目标等级必须一致，两条路径均禁一键领取', async () => {
+  const pi = loadMergedV2066Interface();
+  const up = await server.ssrLoadModule('/src/services/servantUpService.ts');
+  const cases = up.parseServantUpCases(pi);
+  const def = pi.option!['强化从者-全从者列表'];
+  assert.ok('cases' in def);
+  assert.equal(cases.length, def.cases.length);
+  const entry = cases.find((c) => c.id === 506100);
+  assert.ok(entry.classTemplate && entry.rarityTemplate);
+  const settings = {
+    id: entry.id,
+    level: 120,
+    refill: true,
+    keep: { 3: { enabled: true, count: 12 } },
+  };
+  const edits = up.buildServantUpEdits(pi, settings);
+  assert.throws(() => up.buildServantUpEdits(pi, { ...settings, id: 999999999 }));
+  for (const level of [0, 121, 3.5])
+    assert.throws(() => up.buildServantUpEdits(pi, { ...settings, level }));
+  const k = farming.LOTTERY_OPT;
+  for (const taskName of ['整理礼物盒', '强化从者']) {
+    const task = waveTask(taskName, {
+      ...(taskName === '强化从者' ? edits : { [k.SELL]: toggle(true), [k.SELL_5]: toggle(true) }),
+      [k.ONE_KEY_3]: toggle(true),
+      [k.ONE_KEY_4]: toggle(true),
+    });
+    const run = await prepareWire(pi, task);
+    assert.deepEqual(task.optionValues[k.ONE_KEY_3], toggle(true));
+    assert.equal(run.check().safe, true, run.check().reason);
+    const box = run.wire['执行整理礼物盒'].attach;
+    for (const star of [3, 4, 5] as const) {
+      assert.deepEqual(run.task.optionValues[k[`ONE_KEY_${star}`]], toggle(false));
+      assert.equal(box['one_key' + star], false);
+      box['one_key' + star] = true;
+      assert.match(run.check().reason!, /一键领取/);
+      box['one_key' + star] = false;
+    }
+    if (taskName === '整理礼物盒') {
+      assert.equal(box.sell5, true);
+      box.sell_servants = true;
+      assert.equal(run.check().safe, false);
+    } else {
+      const a = run.wire['执行强化从者'].attach;
+      assert.equal(a.servant_id, String(entry.id));
+      assert.equal(a.target_level, 120);
+      assert.equal(a.exp_bonus, false);
+      assert.equal(a.tidy_giftbox, true);
+      assert.equal(box.keep3_num, 12);
+      assert.equal(box.keep3, true);
+      assert.equal(run.wire['强化从者-筛选职介'].recognition.param.template, entry.classTemplate);
+      assert.equal(run.wire['强化从者-筛选星级'].recognition.param.template, entry.rarityTemplate);
+      for (const bad of [
+        { servant_id: '999999999' },
+        { target_level: 121 },
+        { target_level: 119 },
+        { one_key3: true },
+      ]) {
+        run.wire['执行强化从者'].attach = { ...a, ...bad };
+        assert.equal(run.check().safe, false);
+      }
+    }
+  }
+});
+
+test('T2/T3 真实保留名单、5 组参数、100 抽互斥及旧喂从者通道封锁', async () => {
+  const pi = loadMergedV2066Interface();
+  const exp = await server.ssrLoadModule('/src/services/expballService.ts');
+  const k = farming.FP_CE_OPT;
+  const catalog = exp.parseExpballKeepCatalog(pi, {
+    servants: { 800100: { name: '玛修', faceUrl: 'face' }, 999999999: { name: '未授权' } },
+    equips: {},
+  });
+  assert.equal(catalog.servants.length, 478);
+  assert.equal(catalog.equips.length, 2737);
+  const mash = catalog.servants.find((c) => c.id === 800100);
+  assert.equal(mash.faceUrl, 'face');
+  assert.equal(mash.collectionNo, 1);
+  assert.equal(mash.rarity, 3);
+  assert.equal(mash.className, 'shielder');
+  assert.ok(mash.icon);
+  assert.ok(!catalog.servants.some((c) => c.id === 999999999));
+  const targets = [mash, ...catalog.equips.slice(0, 4)].map(({ kind, id }, i) => ({
+    kind,
+    id,
+    mode: 'count',
+    count: i === 4 ? 9999 : i + 1,
+  }));
+  const edits = exp.buildExpballKeepTargetEdits(targets, true, pi);
+  assert.deepEqual(exp.readExpballKeepTargets(edits), targets);
+  for (const invalid of [
+    [],
+    [...targets, targets[0]],
+    [{ ...targets[0], mode: 'all' }],
+    [{ ...targets[0], id: 999999999 }],
+    [{ ...targets[0], count: 0 }],
+    [{ ...targets[0], count: 10000 }],
+  ]) {
+    assert.ok(exp.validateExpballKeepTargets(invalid, true, pi));
+  }
+  const task = waveTask('搓丸子', {
+    ...edits,
+    [k.AUTO_FP]: select('on'),
+    [k.AUTO_CE]: select('on'),
+    [k.FP_BATCH_SIZE]: select('10'),
+    [k.RUN_MODE]: select('test_servant'),
+    [k.AUTO_FEED]: select('on'),
+    [k.STORE_EXP_4]: select('on'),
+    [k.MAX_CYCLES]: { type: 'input', values: { max_cycles: '0' } },
+  });
+  const run = await prepareWire(pi, task);
+  assert.equal(run.check().safe, true, run.check().reason);
+  const a = run.wire['执行搓丸子'].attach;
+  assert.deepEqual(
+    [
+      a.mode,
+      a.max_material_batches,
+      a.max_ce_qp,
+      a.max_cycles,
+      a.aqf,
+      a.store_balls,
+      a.store4,
+      a.levelup,
+    ],
+    ['normal', 9999, 999999999, 9999, true, false, false, false],
+  );
+  assert.equal(a.target_5_count, 9999);
+  assert.equal(a.target_2_kind, 'equip');
+  assert.equal(a.stop_targets, true);
+  for (const patch of [
+    { mode: 'test_servant' },
+    { levelup: true },
+    { max_material_batches: 0 },
+    { max_ce_qp: 0 },
+    { max_cycles: 0 },
+    { target_1_mode: 'all' },
+    { target_1_id: '999999999' },
+  ]) {
+    run.wire['执行搓丸子'].attach = { ...a, ...patch };
+    assert.equal(run.check().safe, false);
+  }
+  const allEdits = exp.buildExpballKeepTargetEdits([{ ...targets[1], mode: 'all' }], false, pi);
+  const all = await prepareWire(pi, waveTask('搓丸子', { ...task.optionValues, ...allEdits }));
+  assert.equal(all.check().safe, true, all.check().reason);
+  assert.equal(all.wire['执行搓丸子'].attach.target_1_mode, 'all');
+  assert.equal(all.wire['执行搓丸子'].attach.target_2_kind, 'none');
+  const bad = await prepareWire(
+    pi,
+    waveTask('搓丸子', { ...task.optionValues, '搓丸子-保留目标1-保留方式': select('all') }),
+  );
+  assert.match(bad.check().reason!, /计数/);
+  const invalid = await prepareWire(
+    pi,
+    waveTask('搓丸子', { ...task.optionValues, '搓丸子-保留目标1-从者': select('999999999') }),
+  );
+  assert.match(invalid.check().reason!, /名单/);
+  const store = appStoreMod.useAppStore;
+  store.setState({
+    projectInterface: pi,
+    instances: [makeInstance([task])],
+    configPersistenceReady: false,
+  });
+  store.getState().setTaskOptionValue('inst-personal-1', task.id, k.FP_BATCH_SIZE, select('100'));
+  const saved = store.getState().instances[0].selectedTasks[0];
+  assert.deepEqual(saved.optionValues[k.KEEP_TARGETS_MODE], select('off'));
+  const hundred = await prepareWire(pi, saved);
+  assert.equal(hundred.check().safe, true, hundred.check().reason);
+  assert.equal(hundred.wire['执行搓丸子'].attach.target_1_kind, 'none');
+  assert.equal(hundred.wire['执行搓丸子'].attach.stop_targets, false);
+  assert.equal(
+    supportPolicy.validatePersonalModeTaskSafety(waveTask('免费友情10连'), '{}').safe,
+    false,
+  );
+  const { taskStartService } = await server.ssrLoadModule('/src/services/taskStartService.ts');
+  taskStartService.setHandler(async () => true);
+  assert.equal(
+    await taskStartService.start(makeInstance([task]), {
+      singleTaskId: task.id,
+      taskOptionOverrides: { [task.id]: { [k.RUN_MODE]: select('test_servant') } },
+    }),
+    false,
+  );
+  taskStartService.setHandler(null);
+});
+
+test('T4 已迁移实例只补种一次，保留原任务与用户配置，兼容旧后勤路由', async () => {
+  const pi = loadMergedV2066Interface();
+  const existing = waveTask('整理礼物盒', { [farming.LOTTERY_OPT.KEEP_5]: toggle(true) });
+  const inst = makeInstance([existing]);
+  const store = appStoreMod.useAppStore;
+  store.setState({
+    projectInterface: pi,
+    instances: [inst],
+    singleInstanceMigrated: true,
+    activeInstanceId: null,
+    configPersistenceReady: false,
+  });
+  await store.getState().initializeSingleInstanceForMaaFgo();
+  const seeded = store.getState().instances[0];
+  assert.equal(seeded.selectedTasks[0], existing);
+  assert.equal(seeded.selectedTasks.length, 2);
+  const up = seeded.selectedTasks[1];
+  assert.equal(up.taskName, '强化从者');
+  assert.equal(up.enabled, false);
+  assert.deepEqual(up.optionValues[farming.LOTTERY_OPT.ONE_KEY_5], toggle(false));
+  store.getState().ensureServantUpTask(inst.id);
+  assert.equal(store.getState().instances[0], seeded);
+  assert.deepEqual(featureNav.normalizeFeaturePageId('fp_ce'), {
+    page: 'batch',
+    subpage: 'expball',
+  });
+  assert.deepEqual(featureNav.normalizeFeaturePageId('lottery'), {
+    page: 'batch',
+    subpage: 'lottery',
+  });
+  store.getState().setActiveFeaturePage('fp_ce');
+  assert.equal(appStoreMod.selectArmillaPage(store.getState()), 'batch');
+  assert.equal(store.getState().activeBatchPage, 'expball');
+  store.getState().setActiveBatchPage('servant_up');
+  assert.equal(appStoreMod.selectArmillaPage(store.getState()), 'batch');
+  const shortcut = featureNav.buildFeaturePageRunOptions(
+    seeded.selectedTasks,
+    store.getState().activeFeaturePage,
+  );
+  assert.deepEqual(shortcut, { allowedTaskIds: [] });
+  store.getState().setActiveFeaturePage('more');
+  assert.equal(appStoreMod.selectArmillaPage(store.getState()), 'more');
+  assert.deepEqual(featureNav.buildFeaturePageRunOptions(seeded.selectedTasks, 'batch'), {
+    allowedTaskIds: [],
+  });
+  assert.deepEqual(
+    featureNav.buildFeaturePageRunOptions(seeded.selectedTasks, 'batch', 'servant_up'),
+    { singleTaskId: up.id },
+  );
+  const without = { ...pi, task: pi.task.filter((t) => t.name !== '强化从者') };
+  assert.equal(featureNav.seedMissingServantUpTask(without, inst), inst);
+});
+
+test('T5 独立自动编队与周回共用本地方案选项，试炼保持占位', async () => {
+  const pi = loadMergedV2066Interface();
+  const name = 'Chaldea 自动编队';
+  const scheme = SAMPLE_SCHEMES[0];
+  const values = farming.buildChaldeaSchemeEdits(scheme);
+  assert.equal(farming.readChaldeaScheme(values, SAMPLE_SCHEMES), scheme);
+  assert.equal(farming.readChaldeaScheme(values, []), undefined);
+  const run = await prepareWire(pi, waveTask(name, values));
+  assert.equal(run.wire['执行自动编队'].attach.chaldea_import_source, scheme.filename);
+  assert.equal(run.check().safe, true);
+  assert.equal(
+    farming.readFarmingState(waveTask(farming.FARMING_TASK_NAME, values)).schemeSource,
+    scheme.filename,
+  );
+  assert.throws(() => farming.buildChaldeaSchemeEdits({ ...scheme, filename: '../foreign.json' }));
+  for (const featureKey of ['地狱的试炼', '自动清free本', '冠位戴冠战']) {
+    assert.deepEqual(
+      featureNav.buildCustomFeatureRunPlan({ featureKey, tasks: [waveTask(featureKey)] }).taskIds,
+      [],
+    );
+  }
+});
+
+test('T7/T8 周回和柱子战均禁编队限制、锁定方案助战与策略，10+ 底层保持 none', () => {
+  const pi = loadMergedV2066Interface();
+  const k = farming.FARMING_OPT;
+  for (const name of [farming.FARMING_TASK_NAME, farming.FINALE_TASK_NAME]) {
+    const task = waveTask(name, {
+      [k.USE_CHALDEA]: toggle(true),
+      [k.HANDLE_LIMIT]: toggle(true),
+      [k.SUPPORT_WITH_SCHEME]: select('首个助战'),
+      [k.STRATEGY]: select('manual'),
+      [k.BOND_TEN_PLUS_ACTION]: select('none'),
+      [k.BOND_TEN_PLUS_LEVELS]: { type: 'input', values: { ten_plus_levels: '10,12' } },
+      ...farming.buildChaldeaSchemeEdits(SAMPLE_SCHEMES[0]),
+    });
+    const plan = farming.buildFarmingSubmissionPlan({
+      instance: makeInstance([task]),
+      farmingTask: task,
+      projectInterface: pi,
+      schemes: SAMPLE_SCHEMES,
+    });
+    assert.equal(plan.state.supportMode, '使用Chaldea配置');
+    assert.equal(plan.state.handleLimit, false);
+    assert.equal(plan.state.strategyMode, 'editor');
+    assert.equal(plan.effectiveBondTenPlusText, '仅留图');
+    assert.deepEqual(plan.state.bondPolicy.tenPlusLevels, []);
+    const wire = mergeWireLayers(plan.pipelineOverrideRaw);
+    assert.equal(wire['进本-编队限制配置'].attach.auto_handle_restrictions, false);
+    assert.equal(wire['原生自动战斗-高级策略配置'].attach.native_battle_strategy_source, 'editor');
+    assert.ok(wire['进本流程'].next.includes('Chaldea助战action'));
+    assert.equal(wire['Chaldea助战action'].attach.fallback_after_refresh, false);
+    assert.equal(wire[farming.FARMING_ENTRY].attach.bond_ten_plus_action, 'none');
+    assert.deepEqual(wire[farming.FARMING_ENTRY].attach.bond_ten_plus_levels, []);
+    const safe = () =>
+      supportPolicy.validatePersonalModeTaskSafety(task, JSON.stringify(wire)).safe;
+    assert.equal(safe(), true);
+    wire['进本流程'].next = ['进本-选择助战'];
+    assert.equal(safe(), false);
+    wire['进本流程'].next = ['Chaldea助战action'];
+    wire[farming.FARMING_ENTRY].attach.bond_ten_plus_levels = [11];
+    assert.equal(safe(), false);
+  }
+});
+
+test('T9 早到、重复、跨轮回调仅剥除当前任务的新上场候选，并保存到配置', () => {
+  assert.deepEqual(tracker.stripSwappedCandidates([3, 1, 2, 2, 4], [2, 3, 2]), [1, 4]);
+  const pi = loadMergedV2066Interface();
+  const k = farming.FARMING_OPT;
+  const values = {
+    [k.BOND_ROTATION]: select('custom'),
+    [k.BOND_ROTATION_CAND_1]: select('55|foo'),
+    [k.BOND_ROTATION_CAND_2]: select('22|bar'),
+    [k.BOND_ROTATION_EXTRA]: { type: 'input' as const, values: { bond_rotation_extra: '33,44' } },
+  };
+  const store = appStoreMod.useAppStore;
+  const tasks = [waveTask(farming.FARMING_TASK_NAME, values), waveTask('终章', values)];
+  const inst = makeInstance(tasks);
+  store.setState({
+    projectInterface: pi,
+    instances: [inst],
+    activeInstanceId: inst.id,
+    configPersistenceReady: false,
+  });
+  const st = store.getState();
+  const supplies = {
+    taskName: '终章',
+    appleType: 'none' as const,
+    useTeapot: false,
+    bondPolicy: supportPolicy.resolveUnifiedBondPolicy(values),
+  };
+  const emit = (run_id: string, ids: number[]) =>
+    st.applyFarmingCallback('Node.PipelineNode.Succeeded', {
+      task_id: 31,
+      focus: {
+        asterloop_rotation: {
+          run_id,
+          root_task_id: 31,
+          swapped_in_ids: ids,
+          skipped_ids: [44],
+          slot_replacements: [],
+        },
+      },
+    });
+  st.beginFarmingProgress(10, 'run', supplies);
+  emit('run', [22]);
+  st.attachFarmingProgressTaskId(31);
+  const saved = () => appStoreMod.captureConfigForDraft()!.instances[0].tasks[1].optionValues;
+  assert.deepEqual(saved()[k.BOND_ROTATION_CANDIDATES], {
+    type: 'input',
+    values: { servant_ids: '55,33,44' },
+  });
+  assert.equal(saved()[k.BOND_ROTATION_CAND_2], undefined);
+  assert.equal(saved()[k.BOND_ROTATION_EXTRA], undefined);
+  const before = store.getState().instances;
+  assert.equal(before[0].selectedTasks[0], tasks[0]);
+  emit('run', [22]);
+  emit('other', [33]);
+  assert.equal(store.getState().instances, before);
+  emit('run', [22, 33]);
+  assert.deepEqual(saved()[k.BOND_ROTATION_CANDIDATES], {
+    type: 'input',
+    values: { servant_ids: '55,44' },
+  });
+  st.beginFarmingProgress(10, 'inherit', {
+    ...supplies,
+    bondPolicy: { ...supplies.bondPolicy, rotationSource: 'inherit' },
+  });
+  st.attachFarmingProgressTaskId(31);
+  emit('inherit', [44]);
+  assert.deepEqual(saved()[k.BOND_ROTATION_CANDIDATES], {
+    type: 'input',
+    values: { servant_ids: '55,44' },
+  });
+});
+
+test('T10 点位按当前资源包读取，空列表、占位和旧点位均不作为有效目标', () => {
+  const pi = loadMergedV2066Interface();
+  const key = farming.FINALE_OPT.KNOWN_POINT;
+  assert.deepEqual(farming.FINALE_KNOWN_POINTS, []);
+  assert.deepEqual(farming.getFinaleKnownPoints(null), []);
+  assert.deepEqual(farming.getFinaleKnownPoints({ ...pi, option: {} }), []);
+  const changed = {
+    ...pi,
+    option: {
+      [key]: {
+        cases: [
+          { name: 'none' },
+          { name: '' },
+          { name: '请选择点位' },
+          { name: 'new', label: '新关卡' },
+        ],
+      },
+    },
+  };
+  assert.deepEqual(farming.getFinaleKnownPoints(changed), [{ value: 'new', label: '新关卡' }]);
+  const task = waveTask('终章', { [key]: select('Lostbelt-No.3') });
+  assert.equal(
+    farming.readFinaleInventoryState(task, true, false, 'map_or_home', changed).knownPoint,
+    '',
+  );
+  assert.equal(
+    farming.readFinaleInventoryState(task, true, false, 'map_or_home', pi).knownPoint,
+    'Lostbelt-No.3',
+  );
+});
+
+test('T5 两个工作台订阅同一方案列表，保存前的迟到请求不会覆盖新方案', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalFetch = globalThis.fetch;
+  const updates: string[][] = [[], []];
+  const unsub = updates.map((list) =>
+    farming.subscribeBattleSchemes((schemes) => list.push(schemes[0].filename)),
+  );
+  try {
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { location: { host: 'localhost' } },
+    });
+    const pending: ((response: Response) => void)[] = [];
+    globalThis.fetch = async (url) => {
+      assert.equal(url, '/api/battle-schemes');
+      return new Promise<Response>((resolve) => pending.push(resolve));
+    };
+    const old = farming.listBattleSchemes();
+    const current = farming.listBattleSchemes();
+    pending[1](Response.json([SAMPLE_SCHEMES[1]]));
+    await current;
+    pending[0](Response.json([SAMPLE_SCHEMES[0]]));
+    assert.equal((await old)[0].filename, SAMPLE_SCHEMES[1].filename);
+    assert.deepEqual(updates, [[SAMPLE_SCHEMES[1].filename], [SAMPLE_SCHEMES[1].filename]]);
+  } finally {
+    for (const stop of unsub) stop();
+    globalThis.fetch = originalFetch;
+    if (previous) Object.defineProperty(globalThis, 'window', previous);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('T6 运行历史只取本轮日志，保留中断状态并按 ISO 时间计算时长', async () => {
+  const history = await server.ssrLoadModule('/src/services/runHistoryService.ts');
+  const record = {
+    id: 'r1',
+    startedAt: '2026-01-01T23:59:59Z',
+    endedAt: '2026-01-02T00:00:01Z',
+    result: 'stopped',
+    logs: [{ message: '[强化从者] 当前等级 72 / 目标 90' }],
+    tasks: [],
+  };
+  const brief = history.briefingFromRunHistory('servant_up', record);
+  assert.equal(brief.durationMs, 2000);
+  assert.equal(brief.status, 'stopped');
+  assert.ok(brief.metrics.some((m) => m.label === '当前等级' && m.value === '72'));
 });

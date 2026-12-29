@@ -38,10 +38,15 @@ export interface RotationState {
   slots: Record<number, number>;
 }
 
+export function stripSwappedCandidates(currentIds: number[], swappedIds: number[]): number[] {
+  const removed = new Set(swappedIds);
+  return [...new Set(currentIds)].filter(id => !removed.has(id));
+}
+
 export function rotationQueue(ids: number[], rotation?: RotationState) {
   const swapped = rotation?.swapped ?? [];
   const skipped = rotation?.skipped ?? [];
-  const visible = ids.filter(id => !swapped.includes(id));
+  const visible = stripSwappedCandidates(ids, swapped);
   return { visible, swapped, skipped, pending: visible.filter(id => !skipped.includes(id)).length };
 }
 
@@ -108,6 +113,7 @@ export interface FarmingProgressState {
   intervals?: number[];
   lastWinMs?: number;
   rotation?: RotationState;
+  instanceId?: string;
   supplies?: {
     schemeSource?: string;
     bondPolicy?: import('@/services/maafgoFarmingService').UnifiedBondPolicyState;
