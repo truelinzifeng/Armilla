@@ -14,12 +14,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "星回 Asterloop",
-        "width": 1280,
-        "height": 820,
+        "title": "Armilla 穹仪",
+        "width": 1140,
+        "height": 760,
         "minWidth": 880,
-        "minHeight": 540,
-        "decorations": true,
+        "minHeight": 620,
+        "decorations": false,
         "shadow": true,
         "visible": false,
         "focus": false

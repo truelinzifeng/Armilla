@@ -12,20 +12,9 @@ const windowMode =
     : null;
 
 if (windowMode === 'fault-alert') {
-  // 独立紧凑故障弹窗：沿用系统/本地明暗主题，零多余后台服务挂载
-  const prefersDark =
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  const storedTheme = (() => {
-    try {
-      return localStorage.getItem('mxu-theme') || localStorage.getItem('theme');
-    } catch {
-      return null;
-    }
-  })();
-  const mode = storedTheme === 'dark' || (storedTheme !== 'light' && prefersDark) ? 'dark' : 'light';
-  document.documentElement.classList.toggle('dark', mode === 'dark');
-  document.documentElement.setAttribute('data-theme', mode);
+  // 独立紧凑故障弹窗：永久锁定极净白浅色版，零多余后台服务挂载
+  document.documentElement.classList.remove('dark');
+  document.documentElement.setAttribute('data-theme', 'light');
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

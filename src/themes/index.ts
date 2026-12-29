@@ -118,23 +118,34 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
  * @param mode 主题模式 (light/dark)
  * @param accent 强调色名称
  */
-export function applyTheme(mode: ThemeMode, accent: AccentColor): void {
+export function applyTheme(_mode: ThemeMode, accent: AccentColor): void {
+  const mode: ThemeMode = 'light';
   const modeTheme = modeThemes[mode];
-  const accentTheme = customAccentThemes[accent] || accentThemes[accent];
+  const accentTheme = customAccentThemes[accent] || accentThemes[accent] || accentThemes.deepsea;
 
   if (!modeTheme || !accentTheme) {
     logger.warn(`Theme not found: mode=${mode}, accent=${accent}`);
     return;
   }
 
-  currentMode = mode;
+  currentMode = 'light';
   currentAccent = accent;
 
-  // 切换 dark class
-  document.documentElement.classList.toggle('dark', mode === 'dark');
+  if (typeof document === 'undefined' || !document.documentElement) {
+    return;
+  }
+
+  // 永久锁定 Armilla 穹仪极净白画廊浅色版，清除任何深色模式类
+  const root = document.documentElement;
+  if (typeof root.classList?.toggle === 'function') {
+    root.classList.toggle('dark', false);
+  } else if (typeof root.classList?.remove === 'function') {
+    root.classList.remove('dark');
+  }
+  root.setAttribute?.('data-theme', 'light');
 
   // 应用 CSS 变量
-  applyCSSVariables(modeTheme, accentTheme, mode === 'dark');
+  applyCSSVariables(modeTheme, accentTheme, false);
 }
 
 /**
@@ -226,14 +237,10 @@ export function getModeTheme(mode: ThemeMode): ModeTheme | undefined {
 }
 
 /**
- * 解析主题模式，将 'system' 解析为 'light' 或 'dark'
+ * Armilla 穹仪永久锁定极净白画廊浅色版
  */
-export function resolveThemeMode(theme: ThemeMode | 'system'): ThemeMode {
-  return theme === 'system'
-    ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      ? 'dark'
-      : 'light'
-    : theme;
+export function resolveThemeMode(_theme: ThemeMode | 'system'): ThemeMode {
+  return 'light';
 }
 
 // 默认导出便于使用

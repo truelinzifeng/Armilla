@@ -13,7 +13,6 @@ import {
   type BattleEditorSession,
 } from '@/services/maafgoFarmingService';
 import { useAppStore } from '@/stores/appStore';
-import { resolveThemeMode } from '@/themes';
 import { isTauri } from '@/utils/paths';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 
@@ -41,7 +40,6 @@ export function BattleEditorEmbed({
   onSaved,
   onClose,
 }: BattleEditorEmbedProps) {
-  const theme = useAppStore((s) => s.theme);
   const setBattleEditorDirty = useAppStore((s) => s.setBattleEditorDirty);
 
   const [session, setSession] = useState<BattleEditorSession | null>(null);
@@ -121,26 +119,24 @@ export function BattleEditorEmbed({
           isCreate: Boolean(data.isCreate),
         });
       } else if (data.type === 'maafgo-editor-ready') {
-        const mode = resolveThemeMode(theme);
         iframeRef.current?.contentWindow?.postMessage(
-          { type: 'mxu-sync-theme', theme: mode },
+          { type: 'mxu-sync-theme', theme: 'light' },
           expectedOrigin,
         );
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [session, theme]);
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
     const expectedOrigin = `http://127.0.0.1:${session.proxyPort}`;
-    const mode = resolveThemeMode(theme);
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'mxu-sync-theme', theme: mode },
+      { type: 'mxu-sync-theme', theme: 'light' },
       expectedOrigin,
     );
-  }, [session, theme]);
+  }, [session]);
 
   const handleRequestClose = () => {
     if (dirty) {

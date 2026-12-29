@@ -62,7 +62,7 @@ import { loggers } from '@/utils/logger';
 import { getAllLogsFromBackend } from '@/utils/logStdout';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
 import i18n, { getInterfaceLangKey } from '@/i18n';
-import { applyTheme, resolveThemeMode } from '@/themes';
+import { applyTheme } from '@/themes';
 import { Toaster, toast } from 'sonner';
 import { loadWebUIAppearance, loadWebUILayout } from '@/services/appearanceStorage';
 import { mergeRuntimeLogs, removeLegacyPersistedRuntimeLogs } from '@/utils/runtimeLogMerge';
@@ -164,7 +164,6 @@ function AppContent() {
     basePath,
     importConfig,
     createInstance,
-    theme,
     currentPage,
     setCurrentPage,
     projectInterface,
@@ -193,7 +192,6 @@ function AppContent() {
       basePath: state.basePath,
       importConfig: state.importConfig,
       createInstance: state.createInstance,
-      theme: state.theme,
       currentPage: state.currentPage,
       setCurrentPage: state.setCurrentPage,
       projectInterface: state.projectInterface,
@@ -324,14 +322,14 @@ function AppContent() {
   }, []);
 
   const initialized = useRef(false);
-  // 设置窗口标题（根据 ProjectInterface V2 协议；个人模式使用星回 Asterloop 品牌）
+  // 设置窗口标题（根据 ProjectInterface V2 协议；个人模式使用 Armilla 穹仪品牌）
   useEffect(() => {
     if (!projectInterface) return;
 
     if (isSingleInstanceFeatureNav(projectInterface)) {
-      setWindowTitle('星回 Asterloop');
+      setWindowTitle('Armilla 穹仪');
       if (isTauri()) {
-        invoke('update_tray_tooltip', { tooltip: '星回 Asterloop' }).catch((err) => {
+        invoke('update_tray_tooltip', { tooltip: 'Armilla 穹仪' }).catch((err) => {
           log.warn('设置托盘 tooltip 失败:', err);
         });
       }
@@ -361,7 +359,7 @@ function AppContent() {
     }
   }, [projectInterface, language, interfaceTranslations]);
 
-  // 设置窗口图标（根据 ProjectInterface V2 协议；个人模式保持内置星回 Asterloop 图标）
+  // 设置窗口图标（根据 ProjectInterface V2 协议；个人模式保持内置 Armilla 穹仪图标）
   useEffect(() => {
     if (!projectInterface) return;
     if (isSingleInstanceFeatureNav(projectInterface)) {
@@ -372,7 +370,7 @@ function AppContent() {
           link.rel = 'icon';
           document.head.appendChild(link);
         }
-        link.href = '/asterloop-icon.svg';
+        link.href = '/armilla-icon.svg';
       }
       return;
     }
@@ -823,9 +821,8 @@ function AppContent() {
         });
       }
     }
-    const { theme: initialTheme, accentColor: initialAccent } = useAppStore.getState();
-    const mode = resolveThemeMode(initialTheme);
-    applyTheme(mode, initialAccent);
+    const { accentColor: initialAccent } = useAppStore.getState();
+    applyTheme('light', initialAccent);
 
     // 先检查程序路径，有问题就弹窗不继续加载
     const initApp = async () => {
@@ -1142,21 +1139,11 @@ function AppContent() {
     }
   }, []);
 
-  // 主题变化时更新 DOM
+  // 锁死白金画廊浅色模式（不再响应系统深色偏好切换）
   useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleSystemThemeChange = (e: MediaQueryListEvent) => {
-      if (theme === 'system') {
-        const mode = e.matches ? 'dark' : 'light';
-        const { accentColor } = useAppStore.getState();
-        applyTheme(mode, accentColor);
-      }
-    };
-    mediaQuery.addEventListener('change', handleSystemThemeChange);
-    return () => {
-      mediaQuery.removeEventListener('change', handleSystemThemeChange);
-    };
-  }, [theme]);
+    const { accentColor } = useAppStore.getState();
+    applyTheme('light', accentColor);
+  }, []);
 
   // 监听窗口大小和位置变化
   useEffect(() => {
@@ -1528,7 +1515,7 @@ function AppContent() {
       <FocusDialogs />
       <FaultAlertOverlay />
       <Toaster
-        theme={resolveThemeMode(theme)}
+        theme="light"
         position="bottom-center"
         toastOptions={{
           className: '!bg-bg-secondary !text-text-primary !border-border',
@@ -1628,8 +1615,6 @@ function AppContent() {
   );
 
   // 主页面
-  const useVerticalNav = compactSingleInstanceShell;
-
   return (
     <div
       data-skin-slot="app"
@@ -1640,8 +1625,8 @@ function AppContent() {
         {/* WebUI 模式下的连接断开覆盖层 */}
         <ConnectionLostOverlay />
 
-        {/* 自定义标题栏 */}
-        <TitleBar />
+        {/* 非单实例模式保留旧自定义标题栏；Armilla 单实例壳由 ArmillaHeader 一体化承接 */}
+        {!compactSingleInstanceShell && <TitleBar />}
 
         {/* WebUI 测试版提示横幅 */}
         <WebUIBetaBanner />
@@ -1683,7 +1668,7 @@ function AppContent() {
           </Suspense>
         )}
 
-        {/* 顶部标签栏 / MaaFgo 纵向功能导航 */}
+        {/* 顶部标签栏 / Armilla 穹仪单实例工作台 */}
         <div
           className={`flex-1 min-h-0 flex flex-col${
             compactSingleInstanceShell
@@ -1693,13 +1678,7 @@ function AppContent() {
           data-skin-slot="app-main"
           data-compact-shell={compactSingleInstanceShell ? 'true' : undefined}
         >
-          {useVerticalNav ? (
-            <nav data-skin-slot="skin-nav" aria-label={t('skin.instanceNav')}>
-              <TabBar orientation="vertical" />
-            </nav>
-          ) : (
-            <TabBar />
-          )}
+          {!compactSingleInstanceShell && <TabBar />}
 
           {isMobile ? (
             /* 移动端竖屏布局：单列纵向堆叠 */
@@ -1833,35 +1812,6 @@ function AppContent() {
                       <LogsPanel />
                     </div>
                   )}
-                </>
-              )}
-
-              {/* 单实例精简壳：仅保留按需打开的设备连接浮层（日志抽屉已移除，故障改为独立居中弹窗） */}
-              {compactSingleInstanceShell && (
-                <>
-                  {utilityPanel && (
-                    <div
-                      data-testid="utility-panel-backdrop"
-                      className="absolute inset-0 z-30 bg-black/25 backdrop-blur-[1px]"
-                      onClick={() => setUtilityPanel(null)}
-                    />
-                  )}
-
-                  {/* 保持 ConnectionPanel 挂载（关闭时 display:none 零占位）以维持启动自动重连与异常状态 */}
-                  <div
-                    data-testid="utility-drawer-connection"
-                    role="dialog"
-                    aria-label={t('connection.title')}
-                    className={
-                      utilityPanel === 'connection'
-                        ? 'absolute left-3 bottom-3 z-40 w-[min(430px,calc(100%-24px))] max-h-[calc(100%-24px)] flex flex-col rounded-xl border border-border bg-bg-secondary shadow-xl overflow-hidden'
-                        : 'hidden'
-                    }
-                  >
-                    <div className="overflow-y-auto min-h-0">
-                      <ConnectionPanel alwaysExpanded onClose={() => setUtilityPanel(null)} />
-                    </div>
-                  </div>
                 </>
               )}
             </div>

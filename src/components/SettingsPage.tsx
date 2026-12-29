@@ -24,8 +24,6 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
     getCachedAsterloopUpdateStatus,
   );
   const [notice, setNotice] = useState('');
-  const language = useAppStore((s) => s.language);
-  const theme = useAppStore((s) => s.theme);
   const resource = useAppStore((s) => s.projectInterface?.version);
   const loaded = useAppStore((s) => s.instanceResourceLoaded[s.getActiveInstance()?.id ?? '']);
   const tray = useAppStore((s) => s.minimizeToTray);
@@ -56,7 +54,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
     }
     if (!copy) return openPath(logFilePath);
     const path = await save({
-      defaultPath: 'Asterloop-bug.log',
+      defaultPath: 'Armilla-bug.log',
       filters: [{ name: 'Log', extensions: ['log'] }],
     });
     if (path && path.toLowerCase() !== logFilePath.toLowerCase()) {
@@ -85,7 +83,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
           <h2 className="font-semibold">{t('info.version')}</h2>
           <div className="flex items-center gap-2 flex-wrap">
             <strong data-testid="asterloop-current-version">
-              Asterloop v{update.currentVersion}
+              Armilla 穹仪 v{update.currentVersion}
             </strong>
             <span className="text-xs text-text-secondary" data-testid="asterloop-latest-version">
               {t('info.' + update.state)} {update.latestVersion && 'v' + update.latestVersion}
@@ -148,33 +146,6 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         </section>
         <section className="mg-card p-4 space-y-3">
           <h2 className="font-semibold">{t('info.desktop')}</h2>
-          <label className="flex justify-between items-center">
-            {t('settings.language')}
-            <select
-              className="mg-select"
-              value={language}
-              onChange={(e) => actions.setLanguage(e.target.value as typeof language)}
-            >
-              <option value="system">{t('settings.languageSystem')}</option>
-              <option value="zh-CN">简体中文</option>
-              <option value="zh-TW">繁體中文</option>
-              <option value="en-US">English</option>
-              <option value="ja-JP">日本語</option>
-              <option value="ko-KR">한국어</option>
-            </select>
-          </label>
-          <label className="flex justify-between items-center">
-            {t('settings.theme')}
-            <select
-              className="mg-select"
-              value={theme}
-              onChange={(e) => actions.setTheme(e.target.value as typeof theme)}
-            >
-              <option value="system">{t('info.system')}</option>
-              <option value="light">{t('settings.themeLight')}</option>
-              <option value="dark">{t('settings.themeDark')}</option>
-            </select>
-          </label>
           <div className="flex items-center justify-between">
             {t('settings.minimizeToTray')}
             <SwitchButton
@@ -201,7 +172,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
         <section className="mg-card p-4 space-y-3" data-testid="about-asterloop">
           <h2 className="font-semibold">{t('info.about')}</h2>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-auto">Asterloop-bug.log</span>
+            <span className="mr-auto">Armilla-bug.log</span>
             <button
               disabled={!desktop}
               className="mg-btn"
@@ -218,7 +189,7 @@ export function SettingsPage({ onClose }: { onClose?: () => void }) {
             </button>
           </div>
           <p className="text-xs text-text-secondary">
-            Asterloop v{update.currentVersion} · {t('info.description')}
+            Armilla 穹仪 v{update.currentVersion} · {t('info.description')}
           </p>
         </section>
       </div>
