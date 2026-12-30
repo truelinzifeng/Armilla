@@ -85,7 +85,7 @@ test('首屏文案：确认满仓返回主界面阶段失败时，呈现精准�
   const copy = faultPresentation.buildFaultFirstScreenCopy(makeIncident());
   assert.equal(copy.tone, 'error');
   assert.equal(copy.title, '满仓整理已停止');
-  assert.equal(copy.happened, '未能返回游戏主界面，本次尚未开始出售种火。');
+  assert.equal(copy.happened, '未能返回游戏主界面，本次尚未开始变还种火。');
   assert.match(copy.nextStep, /弹窗遮挡/);
   assert.equal(copy.taskLabel, '柱子战（终章）');
   assert.equal(copy.progressLabel, '已完成 1 / 10 场');
@@ -97,7 +97,7 @@ test('首屏文案：确认满仓返回主界面阶段失败时，呈现精准�
   assert.ok(!firstScreenText.includes('<IP_REDACTED>'));
 });
 
-test('首屏文案：未确认具体阶段时绝不编造「尚未开始出售种火」', () => {
+test('首屏文案：未确认具体阶段时绝不编造「尚未开始变还种火」', () => {
   const copy = faultPresentation.buildFaultFirstScreenCopy(
     makeIncident({
       errorCode: 'TASK_EXECUTION_FAILED',
@@ -111,7 +111,7 @@ test('首屏文案：未确认具体阶段时绝不编造「尚未开始出售�
     }),
   );
   assert.equal(copy.title, '任务已停止');
-  assert.ok(!copy.happened.includes('尚未开始出售种火'));
+  assert.ok(!copy.happened.includes('尚未开始变还种火'));
   assert.equal(copy.progressLabel, null);
 });
 

@@ -73,7 +73,9 @@ test('fresh install creates a single primary instance with 4 clean feature pages
     fpCe.map((t) => [t.taskName, t.enabled]),
     [['搓丸子', true]],
   );
-  assert.ok(more.length >= 5);
+  assert.deepEqual(more.map(t => t.taskName), ['地图导航', '自动幕间副本', '挑战强化本', '终章']);
+  assert.deepEqual(nav.filterTasksForFeaturePage(inst.selectedTasks, 'batch').map(t => t.taskName),
+    ['整理礼物盒', '搓丸子', '强化从者']);
   assert.ok(
     more.every((t) => t.enabled === false),
     'more page tasks should default to unchecked to prevent accidental batch runs',

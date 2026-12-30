@@ -63,14 +63,14 @@ function AsterloopNoticeDialogView({ onClose }: { onClose: () => void }) {
           <div className="flex items-center justify-between px-6 py-4 border-b border-border">
             <div className="flex items-center gap-3 min-w-0">
               <img
-                src="/asterloop-icon.svg"
-                alt="星回 Asterloop"
+                src="/armilla-icon.svg"
+                alt="Armilla 穹仪"
                 className="w-8 h-8 rounded-lg shrink-0"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 id={titleId} className="text-[17px] font-semibold text-text-primary">
-                    星回 Asterloop
+                    Armilla 穹仪
                   </h2>
                   <span className="mg-badge font-mono text-[11.5px]">v{ASTERLOOP_APP_VERSION}</span>
                 </div>
@@ -90,10 +90,10 @@ function AsterloopNoticeDialogView({ onClose }: { onClose: () => void }) {
 
           <div className="px-6 py-5 space-y-3.5 text-[14px] leading-relaxed text-text-secondary">
             <p className="text-text-primary">
-              星回由 truelinzifeng 基于 MaaFgo、MXU 和 MaaFramework 定制，围绕单设备刷取重新整理了操作界面，内置编队编辑器，改进了柱子战、羁绊换人和从者强化操作。
+              Armilla 穹仪由 truelinzifeng 基于 MaaFgo、MXU 和 MaaFramework 定制，围绕单设备刷取重新整理了操作界面，内置编队编辑器，改进了柱子战、羁绊换人和从者强化操作。
             </p>
             <p>
-              星回是个人定制版本，主要供本人使用和熟人交流，不主动推广。本项目独立维护，与游戏官方及上游项目无隶属关系。使用自动化功能存在账号风险，请自行判断。
+              Armilla 穹仪是个人定制版本，主要供本人使用和熟人交流，不主动推广。本项目独立维护，与游戏官方及上游项目无隶属关系。使用自动化功能存在账号风险，请自行判断。
             </p>
             <div className="pt-2.5 border-t border-border/80 text-[12px] text-text-muted space-y-1">
               <div>上游致谢：MaaFgo · MXU · MaaFramework</div>
@@ -291,7 +291,7 @@ function WelcomeDialogView({ html, isLoading = false, onClose, title }: WelcomeD
   );
 }
 
-/** 启动时使用：个人定制版展示简洁星回说明（看过即记住），通用版保留原有 welcome。 */
+/** 启动时使用：个人定制版展示简洁Armilla 穹仪说明（看过即记住），通用版保留原有 welcome。 */
 export function AutoWelcomeDialog() {
   const projectInterface = useAppStore((state) => state.projectInterface);
   const isAsterloop = isSingleInstanceFeatureNav(projectInterface);
@@ -326,7 +326,7 @@ export function AutoWelcomeDialog() {
   return <WelcomeDialogView html={content.html} title={content.title} onClose={handleClose} />;
 }
 
-/** 用户主动查看时使用：个人定制版始终展示星回说明，不修改已展示标记。 */
+/** 用户主动查看时使用：个人定制版始终展示Armilla 穹仪说明，不修改已展示标记。 */
 export function ManualWelcomeDialog({ onClose }: ManualWelcomeDialogProps) {
   const projectInterface = useAppStore((state) => state.projectInterface);
   const isAsterloop = isSingleInstanceFeatureNav(projectInterface);

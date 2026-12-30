@@ -1,3 +1,4 @@
+import type { FgoServantFrameTier } from '@/assets/fgo-frames';
 import { materials, type MaterialGroup } from './accountMaterials';
 
 export interface OwnedServant {
@@ -26,15 +27,16 @@ export function bondBucket(level: number | null): BondBucket {
 
 export function portraitFrame(
   s: Pick<OwnedServant, 'rarity' | 'level' | 'grail_count' | 'is_grand'>,
-) {
+): FgoServantFrameTier {
   const stars = s.rarity ?? 0;
   const level = s.level ?? 0;
-  if (s.is_grand) return 'grand';
-  if (level >= 100) return 'gilded';
-  if (!stars) return 'plain';
-  if (stars >= 4 || (s.grail_count && level >= 80)) return 'gold';
-  if (stars === 3 || (s.grail_count && level >= 70)) return 'silver';
-  return 'bronze';
+  if (s.is_grand) return level >= 120 ? 'grand_120' : 'grand_100';
+  if (level >= 120) return 'gilded';
+  if (level >= 100) return 'grail100';
+  const grailed = (s.grail_count ?? 0) > 0;
+  if (stars >= 4 || (grailed && level >= 80)) return 'gold';
+  if (stars === 3 || (grailed && level >= 70)) return 'silver';
+  return stars >= 1 ? 'bronze' : 'black';
 }
 
 export interface AccountSnapshot {

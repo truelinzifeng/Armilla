@@ -1,0 +1,95 @@
+/* ============================================================================
+ * Armilla 穹仪 · 官方视觉令牌底板（阶段五终版）
+ * 说明：日后微调色号底板（极净白表面 / 蓝宝石 / 祖母绿 / 红宝石 / 蔷薇粉 / 冰晶槽）
+ *       优先修改本文件变量即可全站联动，零侵入业务逻辑。
+ * ============================================================================ */
+
+:root {
+  /* 0. 基础排版与圆角令牌 */
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 9px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+
+  /* 1. 极净白画廊表面（零青灰、零泛黄、清晰分层） */
+  --bg-canvas: #E2E3E8;
+  --bg-terrace: #F9F9F9;
+  --bg-app: #F4F4F4;
+  --bg-card: #FFFFFF;
+  --bg-subtle: #F3F4F7;
+  --bg-muted: #E7E8EE;
+  --bg-hover: #EBECF2;
+  --bg-active: #1D202A;
+
+  --border: #D4D6E0;
+  --border-strong: #B8BCC9;
+  --border-dark: #1E2436;
+  --line-1: #D4D6E0;
+  --line-2: #C2C5D2;
+
+  --ink-1: #141621;
+  --ink-2: #404455;
+  --ink-3: #6E7284;
+  --text-primary: #141621;
+  --text-secondary: #404455;
+  --text-muted: #6E7284;
+
+  /* 2. 三大贵重宝石光学色系（高净度通透体色 + 亭部内部回光火彩） */
+  /* ① 锡兰皇家蓝宝石（周回刷取 / 全局主行动） */
+  --gem-sapphire: #1A56E5;
+  --gem-sapphire-deep: #0E2F8F;
+  --gem-sapphire-fire: #5EB5FF;
+  --gem-sapphire-spec: rgba(232, 245, 255, 0.90);
+  --gem-azure: #1F62F0;
+
+  /* ② 哥伦比亚皇家祖母绿（后勤整理全页专属，呼应 FGO 魔力棱镜与达·芬奇工坊） */
+  --gem-emerald: #0C8466;
+  --gem-emerald-deep: #064A39;
+  --gem-emerald-fire: #57ECC4;
+  --gem-emerald-spec: rgba(226, 255, 247, 0.90);
+  --gem-emerald-soft: #E9F7F3;
+  --gem-emerald-ice-bg: linear-gradient(180deg, #EFFBF7 0%, #DCF4EC 100%);
+  --gem-emerald-ink: #064E3B;
+
+  /* ③ 缅甸鸽血红宝石（急停键 / 高危警示） */
+  --gem-ruby: #D11E3A;
+  --gem-ruby-deep: #780A1D;
+  --gem-ruby-fire: #FF6E88;
+  --gem-ruby-spec: rgba(255, 226, 232, 0.88);
+  --ruby: #B52436;
+  --ruby-mist: #FDF1F3;
+  --ruby-border: rgba(209, 30, 58, 0.48);
+
+  /* ④ 占星茶壶粉晶 / 蔷薇欧泊（对应 FGO 实机粉紫虹彩茶壶） */
+  --gem-rose: #E04EA8;
+  --gem-rose-deep: #8A1E62;
+  --gem-rose-fire: #FFC4EE;
+
+  /* 冰晶蓝刻面浅槽（1–6 号位选中态） */
+  --slot-ice-bg: linear-gradient(180deg, #F0F6FF 0%, #E1ECFF 100%);
+  --slot-ice-border: #1C54D8;
+  --slot-ice-ink: #0F3291;
+
+  /* 梦火红晶刻面浅槽 */
+  --slot-ruby-bg: linear-gradient(180deg, #FFF2F4 0%, #FDE2E7 100%);
+  --slot-ruby-border: #CC1E3A;
+  --slot-ruby-ink: #8E0E23;
+
+  /* 哑光黑曜石（本地方案主锚点） */
+  --onyx: #1E212B;
+  --onyx-deep: #11131A;
+
+  /* 象牙白金（顶栏雕石 / 浑仪星轨 / 星盘底纹） */
+  --ig-hi: #FFFAF0;
+  --ig-bright: #DFC78C;
+  --ig-gold: #B08E42;
+  --ig-bronze: #84682C;
+  --kb: #1D51C7;
+  --kb-deep: #11348F;
+  --kb-hi: #6CA6FC;
+  --kb-soft: rgba(29, 81, 199, 0.14);
+
+  --shadow-card: 0 2px 6px rgba(17, 20, 34, 0.055), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --shadow-pop: 0 16px 38px rgba(17, 20, 34, 0.20);
+}

@@ -1,3 +1,4 @@
+import { FP_CE_OPT } from './expballService';
 import { t } from 'i18next';
 import zhCN from '@/i18n/locales/zh-CN';
 import { initializeAllOptionValues } from '@/stores/helpers';
@@ -54,16 +55,24 @@ export const FINALE_OPT = {
   QP_FULL: '整理礼物盒-QP满处理',
 } as const;
 
-export const FINALE_KNOWN_POINTS = [
-  { value: 'Lostbelt-No.1', label: 'Lostbelt-No.1 大蛇·冻土' },
-  { value: 'Lostbelt-No.2', label: 'Lostbelt-No.2 阔边帽·默示录' },
-  { value: 'Lostbelt-No.3', label: 'Lostbelt-No.3 马亚尔·永恒' },
-  { value: 'Lostbelt-No.4', label: 'Lostbelt-No.4 旋涡·剃刀' },
-  { value: 'Lostbelt-No.5', label: 'Lostbelt-No.5 麦哲伦·星路' },
-  { value: 'Lostbelt-No.6', label: 'Lostbelt-No.6 赛弗特·聚光灯下' },
-  { value: 'Lostbelt-No.7', label: 'Lostbelt-No.7 类星体·创世记' },
-  { value: 'Lostbelt-NO_No.', label: 'Lostbelt-NO_No. Ｍ·光谱' },
-] as const;
+/** @deprecated Use getFinaleKnownPoints with the active interface. */
+export const FINALE_KNOWN_POINTS: readonly { value: string; label: string }[] = [];
+
+export function getFinaleKnownPoints(projectInterface: ProjectInterface | null | undefined) {
+  const option = projectInterface?.option?.[FINALE_OPT.KNOWN_POINT];
+  const points: { value: string; label: string }[] = [];
+  if (!option || !('cases' in option)) return points;
+  const placeholder = /^(?:none|null|placeholder|default|请选择.*|未选择|无|暂无.*|当前无点位数据|[-—]+)$/i;
+  const seen = new Set<string>();
+  for (const item of option.cases ?? []) {
+    const value = item?.name?.trim();
+    const label = item?.label?.trim() || value;
+    if (!value || seen.has(value) || placeholder.test(value) || placeholder.test(label)) continue;
+    seen.add(value);
+    points.push({ value, label });
+  }
+  return points;
+}
 
 export const FINALE_QUEST_ORDERS = ['第1个', '第2个', '第3个', '第4个', '第5个', '第6个'] as const;
 export type FinaleQuestOrder = (typeof FINALE_QUEST_ORDERS)[number];
@@ -71,7 +80,7 @@ export type FinalePointMode = '已知点位' | '手动填写';
 export type FinaleStartLocation = 'support_or_team' | 'map_or_home';
 
 export interface FinaleInventoryState {
-  /** 是否在终章满仓时自动出售种火（仅当上游为 sell 且非旧预设强化模式时为 true） */
+  /** 是否在终章满仓时自动变还种火（仅当上游为 sell 且非旧预设强化模式时为 true） */
   fullBoxSellEnabled: boolean;
   /** 若原终章配置处于 enhance / enhance_then_sell，提示并由个人模式收敛为关闭 */
   legacyEnhanceModePresent: boolean;
@@ -81,7 +90,7 @@ export interface FinaleInventoryState {
   sell5: boolean;
   /** 旧配置中存在未在本界面确认过的 sell5=true，首次读取不自动继承 */
   sell5LegacyUnconfirmed: boolean;
-  /** QP 满时是否继续贩卖（默认 false = 停止贩卖） */
+  /** QP 满时是否继续变还（默认 false = 停止变还） */
   qpFullContinue: boolean;
   /** 启动位置：已在助战/编队页直接开打，或从主界面/终章地图自动选关 */
   startLocation: FinaleStartLocation;
@@ -89,6 +98,7 @@ export interface FinaleInventoryState {
   needsTargetSelection: boolean;
   pointMode: FinalePointMode;
   knownPoint: string;
+  knownPointLabel?: string;
   customPointName: string;
   /** 用户显式确认的副本顺序；未显式选择时为空串，绝不静默默认第 6 个 */
   questOrder: FinaleQuestOrder | '';
@@ -136,60 +146,9 @@ export const FARMING_OPT = {
   HANDLE_LIMIT: '原生自动战斗处理编队限制',
 } as const;
 
-export const LOTTERY_OPT = {
-  LOTTERY: '整理礼物盒-无限池',
-  COLLECT: '整理礼物盒-整理大类',
-  SELL: '整理礼物盒-贩卖大类',
-  ONE_KEY_3: '整理礼物盒-一键领取三星',
-  ONE_KEY_4: '整理礼物盒-一键领取四星',
-  ONE_KEY_5: '整理礼物盒-一键领取五星',
-  KEEP_3: '整理礼物盒-保留三星',
-  KEEP_4: '整理礼物盒-保留四星',
-  KEEP_5: '整理礼物盒-保留五星',
-  KEEP_3_NUM: '整理礼物盒-保留三星数量',
-  KEEP_4_NUM: '整理礼物盒-保留四星数量',
-  KEEP_5_NUM: '整理礼物盒-保留五星数量',
-  SELL_3: '整理礼物盒-贩卖三星',
-  SELL_4: '整理礼物盒-贩卖四星',
-  SELL_5: '整理礼物盒-贩卖五星',
-  QP_FULL: '整理礼物盒-QP满处理',
-} as const;
+export { LOTTERY_OPT } from './servantUpService';
 
-export const FP_CE_OPT = {
-  RUN_MODE: '搓丸子-运行方式',
-  AUTO_CE: '搓丸子-自动搓丸子',
-  CE_STAR: '搓丸子-丸子星级',
-  EXTRA_MAT: '搓丸子-额外材料',
-  RECOMMENDED_MAT: '搓丸子-推荐素材',
-  MAX_MAT_BATCHES: '搓丸子-礼装强化批次上限',
-  MAX_CE_QP: '搓丸子-礼装强化QP上限',
-  STORE_FINISHED: '搓丸子-成品入库',
-  AUTO_FP: '搓丸子-自动抽友情',
-  FP_BATCH_SIZE: '搓丸子-每批抽数',
-  FP_DIRECTION: '搓丸子-寻找方向',
-  FP_MAX_BATCHES: '搓丸子-抽取批次上限',
-  FP_RESERVE: '搓丸子-友情点保留量',
-  KEEP_TARGETS_MODE: '搓丸子-保留对象设置',
-  KEEP_TARGET_1: '搓丸子-保留目标1',
-  KEEP_TARGET_2: '搓丸子-保留目标2',
-  KEEP_TARGET_3: '搓丸子-保留目标3',
-  KEEP_TARGET_4: '搓丸子-保留目标4',
-  KEEP_TARGET_5: '搓丸子-保留目标5',
-  KEEP_ALL_STOP: '搓丸子-目标全部满足停止',
-  STORE_EXP: '搓丸子-存储经验值卡',
-  STORE_EXP_4: '搓丸子-存四星',
-  STORE_EXP_5: '搓丸子-存五星',
-  AUTO_SELL: '搓丸子-自动贩卖',
-  SELL_SERVANT: '搓丸子-卖从者',
-  SELL_EXP_4: '搓丸子-卖四星',
-  SELL_EXP_5: '搓丸子-卖五星',
-  SELL_CC: '搓丸子-卖纹章',
-  AUTO_FEED: '搓丸子-自动喂从者',
-  FEED_SERVANT: '搓丸子-升级从者',
-  FEED_TARGET_LEVEL: '搓丸子-目标等级',
-  QP_FULL: '搓丸子-QP满处理',
-  MAX_CYCLES: '搓丸子-循环上限',
-} as const;
+export { FP_CE_OPT } from './expballService';
 
 export interface ExpballServantOptionMeta {
   id: number;
@@ -444,6 +403,7 @@ export interface BattleCatalogItem {
   collectionNo?: number;
   className?: string;
   rarity?: number;
+  background?: string;
   aliases?: string[];
   faceUrl?: string;
   source?: string;
@@ -1156,6 +1116,7 @@ export function readFinaleInventoryState(
   questOrderConfirmed: boolean,
   sell5Confirmed = false,
   startLocation: FinaleStartLocation = 'support_or_team',
+  projectInterface?: ProjectInterface | null,
 ): FinaleInventoryState {
   const values = task?.optionValues ?? {};
   const rawInv = values[FINALE_OPT.INVENTORY_FULL];
@@ -1174,10 +1135,10 @@ export function readFinaleInventoryState(
     '已知点位',
   );
   const rawKnown = values[FINALE_OPT.KNOWN_POINT];
-  const knownPoint =
-    rawKnown?.type === 'select' && FINALE_KNOWN_POINTS.some((p) => p.value === rawKnown.caseName)
-      ? rawKnown.caseName
-      : '';
+  const savedPoint = rawKnown?.type === 'select' ? rawKnown.caseName : '';
+  const point = getFinaleKnownPoints(projectInterface).find(p => p.value === savedPoint);
+  // Legacy callers have no PI. Submission always revalidates against the live cases.
+  const knownPoint = projectInterface === undefined ? savedPoint : point?.value ?? '';
   const customPointName = readInputOpt(values, FINALE_OPT.CUSTOM_POINT, 'map_position_name', '');
   const rawOrder = values[FINALE_OPT.QUEST_ORDER];
   const questOrder: FinaleQuestOrder | '' =
@@ -1201,6 +1162,7 @@ export function readFinaleInventoryState(
     needsTargetSelection,
     pointMode,
     knownPoint,
+    knownPointLabel: point?.label,
     customPointName,
     questOrder,
   };
@@ -1213,7 +1175,7 @@ export function formatFinaleReturnTarget(finaleState: FinaleInventoryState): str
   const pointLabel =
     finaleState.pointMode === '手动填写'
       ? finaleState.customPointName.trim() || '未填写地图点名称'
-      : FINALE_KNOWN_POINTS.find((p) => p.value === finaleState.knownPoint)?.label ||
+      : finaleState.knownPointLabel ||
         finaleState.knownPoint ||
         '未选择地图点';
   const orderLabel = finaleState.questOrder || '未选择副本顺序';
@@ -1221,14 +1183,14 @@ export function formatFinaleReturnTarget(finaleState: FinaleInventoryState): str
 }
 
 export function formatFinaleSellScope(finaleState: FinaleInventoryState): string {
-  if (!finaleState.fullBoxSellEnabled) return '满仓停止任务（不自动出售）';
+  if (!finaleState.fullBoxSellEnabled) return '满仓停止任务（不自动变还）';
   const stars: string[] = [];
   if (finaleState.sell3) stars.push('3★');
   if (finaleState.sell4) stars.push('4★');
   if (finaleState.sell5) stars.push('5★');
   const starText = stars.length > 0 ? `${stars.join(' + ')} 种火` : '未勾选星级';
   const qpText = finaleState.qpFullContinue ? 'QP 满继续' : 'QP 满停止';
-  return `仅售 ${starText}（保留从者/礼装/锁定卡，${qpText}）`;
+  return `仅变还 ${starText}（保留从者/礼装/锁定卡，${qpText}）`;
 }
 
 export function supportsFinaleFullBoxRecovery(projectInterface: ProjectInterface | null | undefined): boolean {
@@ -1365,15 +1327,15 @@ export function validateFarmingState(
   if (extra?.mode === 'finale' && extra.finaleState) {
     if (extra.finaleState.fullBoxSellEnabled) {
       if (extra.supportsFinaleInventory === false) {
-        return '当前业务资源包版本不支持「柱子战满仓出售种火」（需 MaaFgo v2.0.62+，推荐 v2.0.66），请关闭该开关或升级资源包';
+        return '当前业务资源包版本不支持「柱子战满仓变还种火」（需 MaaFgo v2.0.62+，推荐 v2.0.66），请关闭该开关或升级资源包';
       }
       if (!extra.finaleState.sell3 && !extra.finaleState.sell4 && !extra.finaleState.sell5) {
-        return '已开启「满仓时出售种火」，请至少勾选 3★、4★ 或 5★ 中任一星级';
+        return '已开启「满仓变还种火」，请至少勾选 3★、4★ 或 5★ 中任一星级';
       }
     }
     if (extra.finaleState.needsTargetSelection) {
       const targetReason = extra.finaleState.fullBoxSellEnabled
-        ? '卖完返回原关'
+        ? '变还后返回原关'
         : '从主界面/地图启动';
       if (extra.finaleState.pointMode === '已知点位' && !extra.finaleState.knownPoint) {
         return `当前需要${targetReason}，请先选择终章「已知点位」`;
@@ -1430,7 +1392,7 @@ export function formatSchemeMeta(scheme: BattleSchemeSummary): string {
     parts.push(`${totalMembers} 人`);
   }
   if (scheme.hasSupport) {
-    parts.push(scheme.supportIsGrand ? '冠位助战' : '好友助战');
+    parts.push('助战');
   }
   return parts.join(' · ') || '空编队';
 }
@@ -1503,8 +1465,9 @@ export function buildFarmingSubmissionPlan(params: {
       finaleQuestOrderConfirmed,
       finaleSell5Confirmed,
       finaleStartLocation,
+      projectInterface,
     );
-    // 柱子战固定走原生自动战斗；关闭出售时清空星级覆盖，开启出售时严格按本次明确选择的 3★/4★/5★ 集合下发
+    // 柱子战固定走原生自动战斗；关闭变还时清空星级覆盖，开启变还时严格按本次明确选择的 3★/4★/5★ 集合下发
     preparedTask = {
       ...preparedTask,
       optionValues: {
@@ -1595,28 +1558,15 @@ export function buildFarmingSubmissionPlan(params: {
   })();
 
   const effectiveBondTenPlusText = (() => {
-    const lvText =
-      policy.tenPlusLevels.length > 0
-        ? policy.tenPlusLevels.map((lv) => `指定 ${lv} 级`).join(' / ')
-        : policy.tenPlusAction === 'flame'
-          ? '10–14 级新满绊'
-          : '10–15 级全触发';
-    if (policy.tenPlusAction === 'none') {
-      return '仅留图并继续（10–15 级均自动保存截图）';
-    }
+    if (policy.tenPlusAction === 'none') return '仅留图';
     if (policy.tenPlusAction === 'flame') {
-      return `留图 + 喂 1 个普通梦火（${formatBondRotationSlots(policy.tenPlusSlots)} · ${lvText}，不自动改换人）`;
+      return `自动留图后喂 1 个普通梦火（${formatBondRotationSlots(policy.tenPlusSlots)} · 10–14 级新满绊，不自动改换人）`;
     }
     if (policy.tenPlusAction === 'rotate') {
       const srcLabel = policy.rotationSource === 'inherit' ? '沿用方案' : '自定义名单';
-      const inheritMax = policy.rotationSource === 'inherit' && schemeRot?.replaceMax &&
-        !sanitizedTask.optionValues?.[FARMING_OPT.BOND_TEN_PLUS_ACTION];
-      const trigger = policy.tenPlusLevels.length
-        ? (inheritMax ? '满绊或' : '') + lvText : '达到当前羁绊上限';
-      return `留图 + 换人（${srcLabel} · ${formatBondRotationSlots(policy.tenPlusSlots)} · ${trigger}）`;
+      return `自动留图后换人（${srcLabel} · ${formatBondRotationSlots(policy.tenPlusSlots)} · 达到当前羁绊上限）`;
     }
-    const stop = policy.tenPlusSlots.length === 6 ? '留图后立刻停在达成画面' : '留图并核对指定号位后停止';
-    return `${stop}（${formatBondRotationSlots(policy.tenPlusSlots)} · ${lvText}）`;
+    return `自动留图后停止（${formatBondRotationSlots(policy.tenPlusSlots)}）`;
   })();
 
   const needsCandidates = policy.tenPlusAction === 'rotate' || policy.nineAction === 'rotate';
@@ -1707,11 +1657,58 @@ export function buildFarmingSubmissionPlan(params: {
   };
 }
 
+type SchemeListener = (schemes: BattleSchemeSummary[]) => void;
+const schemeListeners = new Set<SchemeListener>();
+let schemeRequest = 0;
+let publishedRequest = 0;
+let latestSchemes: BattleSchemeSummary[] = [];
+
+/** The editor's existing save handler refreshes this same list. Subscribe without re-fetching. */
+export function subscribeBattleSchemes(listener: SchemeListener) {
+  schemeListeners.add(listener);
+  return () => {
+    schemeListeners.delete(listener);
+  };
+}
+
 export async function listBattleSchemes(): Promise<BattleSchemeSummary[]> {
-  if (isTauri()) {
-    return await invoke<BattleSchemeSummary[]>('list_battle_schemes');
+  const request = ++schemeRequest;
+  const schemes = isTauri()
+    ? await invoke<BattleSchemeSummary[]>('list_battle_schemes')
+    : await apiGet<BattleSchemeSummary[]>('/battle-schemes');
+  if (request < publishedRequest) return latestSchemes;
+  publishedRequest = request;
+  latestSchemes = schemes;
+  for (const listener of schemeListeners) {
+    try {
+      listener(schemes);
+    } catch {
+      // A stale view must not invalidate a successful editor save or block a task.
+    }
   }
-  return await apiGet<BattleSchemeSummary[]>('/battle-schemes');
+  return schemes;
+}
+
+export function readChaldeaScheme(values: FarmingValues, schemes: BattleSchemeSummary[]) {
+  const file = readInputOpt(values, FARMING_OPT.CHALDEA_SOURCE, 'chaldea_import_source', '').trim();
+  if (!isLocalSchemeFilename(file)) return undefined;
+  return schemes.find((item) => item.filename === file && !item.parseError);
+}
+
+export function buildChaldeaSchemeEdits(scheme: BattleSchemeSummary): FarmingValues {
+  if (
+    scheme.parseError ||
+    !isLocalSchemeFilename(scheme.filename) ||
+    !/\.json$/i.test(scheme.filename)
+  ) {
+    throw new RangeError('请重新选择可用的本地编队方案。');
+  }
+  return {
+    [FARMING_OPT.CHALDEA_SOURCE]: {
+      type: 'input',
+      values: { chaldea_import_source: scheme.filename },
+    },
+  };
 }
 
 export async function ensureBattleEditor(region?: 'CN' | 'JP'): Promise<BattleEditorSession> {

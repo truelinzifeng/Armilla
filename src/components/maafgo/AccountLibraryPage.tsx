@@ -1,17 +1,10 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ClipboardPaste,
-  ExternalLink,
-  Package,
-  FileUp,
-  FolderOpen,
-  Play,
-  Settings2,
-} from 'lucide-react';
+import { ExternalLink, FileUp } from 'lucide-react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
+import '@/styles/armilla-chaldea.css';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { useAccountLibrary } from '@/services/accountLibrary';
@@ -38,14 +31,54 @@ import {
   compareBond,
   materialInfo,
   type AccountSnapshot,
+  type OwnedServant,
 } from '@/utils/accountLibrary';
 import { materialGroups, materials } from '@/utils/accountMaterials';
-import { FeaturePageShell } from './FeaturePageShell';
+import type { FgoServantFrameTier } from '@/assets/fgo-frames';
+import { FgoCardFrame } from './FgoCardFrame';
+import { MaterialTileFrame } from './MaterialTileFrame';
 import {
   ServantFace,
   getServantClassDisplay,
   normalizeServantClassKey,
 } from './ServantPickerModal';
+
+type ChaldeaDensity = 'large' | 'compact';
+
+const DENSITY_STORAGE_KEY = 'armilla.chaldea.density';
+
+const BOND_COLORS: Record<BondBucket, string> = {
+  maxBond: 'var(--bond-max, #643E91)',
+  highBond: 'var(--bond-high, #BA5624)',
+  tenBond: 'var(--bond-ten, #C89B38)',
+  otherBond: 'var(--bond-other, #D0D3DD)',
+};
+
+const FRAME_LABELS: Record<FgoServantFrameTier, string> = {
+  grand_120: '120 级冠位框',
+  grand_100: '100 级冠位框',
+  gilded: '120 级鎏金框',
+  grail100: '100 级圣杯框',
+  gold: '普通金框',
+  silver: '银框',
+  bronze: '铜框',
+  black: '黑框',
+};
+
+function readInitialDensity(): ChaldeaDensity {
+  try {
+    return localStorage.getItem(DENSITY_STORAGE_KEY) === 'compact' ? 'compact' : 'large';
+  } catch {
+    return 'large';
+  }
+}
+
+function formatImportedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export function AccountLibraryPage() {
   const region = useAppStore((s) => {
@@ -67,18 +100,50 @@ function Library({ region }: { region: GameDataRegion }) {
     ? t('account.' + error) + (storageCode ? '（' + storageCode + '）' : '')
     : '';
   const [settings, setSettings] = useState(false);
-  const settingsDialog = useRef<HTMLDialogElement>(null);
+
   useEffect(() => {
     if (error === 'chooseDirectory') setSettings(true);
   }, [error]);
+
   useEffect(() => {
-    if (settings) settingsDialog.current?.showModal();
-  }, [settings]);
+    if (!settings) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setSettings(false);
+        if (error === 'chooseDirectory') report('');
+      }
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [settings, error, report]);
+
   const revision = useSyncExternalStore(subscribeBattleCatalog, getBattleCatalogRevision);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [view, setView] = useState<'servants' | 'items'>('servants');
   const [bond, setBond] = useState<BondBucket | ''>('');
+  const [density, setDensity] = useState<ChaldeaDensity>(readInitialDensity);
   const desktop = isTauri();
+
+  // Servant filter states (lifted here so toolbar & wall share one unified header)
+  const [svtSearch, setSvtSearch] = useState('');
+  const [svtClass, setSvtClass] = useState('');
+  const [svtStars, setSvtStars] = useState('');
+  const [svtGrand, setSvtGrand] = useState(false);
+  const [svtSort, setSvtSort] = useState('bondDesc');
+
+  // Item filter states
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemCategory, setItemCategory] = useState('');
+  const [itemSort, setItemSort] = useState('standard');
+
+  const updateDensity = useCallback((next: ChaldeaDensity) => {
+    setDensity(next);
+    try {
+      localStorage.setItem(DENSITY_STORAGE_KEY, next);
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
 
   useEffect(() => {
     if (!desktop) return;
@@ -134,66 +199,106 @@ function Library({ region }: { region: GameDataRegion }) {
       document.removeEventListener('keydown', escape);
     };
   }, [menu]);
+
+  const servantClasses = useMemo(() => {
+    if (!snapshot) return [];
+    return [...new Set(snapshot.servants.map((s) => normalizeServantClassKey(s.class)))].filter(
+      Boolean,
+    );
+  }, [snapshot]);
+
+  const closeSettings = useCallback(() => {
+    setSettings(false);
+    if (error === 'chooseDirectory') report('');
+  }, [error, report]);
+
   const disabled = loading || !desktop;
+  const isBusy = phase === 'importing' || phase === 'reading';
+  const hasStatusNotice = isBusy || Boolean(error || stage);
+  const faceStats = useSyncExternalStore(subscribeFaces, () => faceProgress(region));
+  const showFaceMeter = faceStats.done < faceStats.total;
+
   return (
-    <FeaturePageShell
-      title={t('account.title')}
-      testId="account-library-page"
-      hideFooter
-      main={
-        <div className="flex flex-col gap-3 text-text-primary">
-          <section className="mg-card px-4 py-3 space-y-3">
-            <div className="flex items-center flex-wrap gap-x-3 gap-y-1">
-              <h2 className="font-semibold text-base">{t('account.title')}</h2>
-              {snapshot && (
-                <>
-                  <span className="text-sm text-text-secondary">
-                    {t('account.summary', {
-                      servants: snapshot.servants.length,
-                      items: snapshot.items.length,
-                    })}
+    <section
+      className="page"
+      data-armilla-scope="chaldea"
+      data-testid="account-library-page"
+      aria-label="我的迦勒底"
+    >
+      <div className="page-scroll">
+        <div className="page-container page-container--wide ch-stack">
+          {/* 顶部三段式紧凑雕石档案带 */}
+          <div className="ch-ledger">
+            {/* 第一行：紧凑导入条 */}
+            <div className="ch-ledger__bar">
+              <div className="ch-ledger__meta">
+                {snapshot ? (
+                  <>
+                    <span>
+                      <strong>{snapshot.servants.length}</strong> {t('account.servants')} ·{' '}
+                      <strong>{snapshot.items.length}</strong> {t('account.items')}
+                    </span>
+                    <span className="ch-ledger__time">
+                      {t('account.last')} {formatImportedAt(snapshot.importedAt)}
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    <strong>0</strong> {t('account.servants')} · <strong>0</strong>{' '}
+                    {t('account.items')}
                   </span>
-                  <span className="text-xs text-text-muted ml-auto">
-                    {t('account.last')} {new Date(snapshot.importedAt).toLocaleString()}
-                  </span>
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                className="mg-btn mg-btn--primary"
-                disabled={disabled}
-                onClick={() => void perform('clipboard')}
-              >
-                <ClipboardPaste size={16} />
-                {t('account.clipboard')}
-              </button>
-              <div className="relative inline-flex" ref={menuBox}>
+                )}
+              </div>
+
+              <div className="ch-ledger__actions">
                 <button
-                  className="mg-btn rounded-r-none"
+                  type="button"
+                  className="btn btn--sm btn--primary"
                   disabled={disabled}
-                  onClick={() => {
-                    setMenu(false);
-                    void perform('file');
-                  }}
+                  onClick={() => void perform('clipboard')}
                 >
-                  <FileUp size={16} />
-                  {t('account.import')}
+                  {t('account.clipboard')}
                 </button>
-                <button
-                  ref={trigger}
-                  className="mg-btn rounded-l-none -ml-px px-2"
-                  disabled={disabled}
-                  aria-expanded={menu}
-                  aria-label={t('account.moreImports')}
-                  onClick={() => setMenu(!menu)}
-                >
-                  ▾
-                </button>
-                {menu && (
-                  <div className="absolute left-0 top-full mt-1 z-50 rounded-md border border-border bg-bg-primary shadow-lg p-1 w-48 text-[13px]">
+
+                <div className="ch-split-btn" ref={menuBox}>
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    disabled={disabled}
+                    onClick={() => {
+                      setMenu(false);
+                      void perform('file');
+                    }}
+                  >
+                    {t('account.import')}
+                  </button>
+                  <button
+                    ref={trigger}
+                    type="button"
+                    className="btn btn--sm"
+                    disabled={disabled}
+                    aria-expanded={menu}
+                    aria-label={t('account.moreImports')}
+                    title={t('account.moreImports')}
+                    onClick={() => setMenu((v) => !v)}
+                  >
+                    ▾
+                  </button>
+                  <div className={`ch-split-menu${menu ? ' open' : ''}`} role="menu">
                     <button
-                      className="flex gap-2 items-center w-full hover:bg-bg-hover rounded p-2"
+                      type="button"
+                      role="menuitem"
+                      disabled={disabled}
+                      onClick={() => {
+                        setMenu(false);
+                        void perform('file');
+                      }}
+                    >
+                      {t('account.pickFile')}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
                       disabled={disabled}
                       title={tools?.directory ?? undefined}
                       onClick={() => {
@@ -201,63 +306,319 @@ function Library({ region }: { region: GameDataRegion }) {
                         void perform('latest');
                       }}
                     >
-                      <FolderOpen size={15} />
                       {t('account.latest')}
                     </button>
                   </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={disabled}
+                  title={tools?.script ?? undefined}
+                  onClick={() => (tools?.script ? void perform('launch') : setSettings(true))}
+                >
+                  启动抓包
+                </button>
+
+                <button
+                  type="button"
+                  className="ch-gear-btn"
+                  disabled={disabled}
+                  title={t('account.tools')}
+                  aria-label={t('account.tools')}
+                  aria-expanded={settings}
+                  onClick={() => setSettings((v) => !v)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <line x1="4" y1="7" x2="20" y2="7" />
+                    <line x1="4" y1="17" x2="20" y2="17" />
+                    <circle cx="9" cy="7" r="2.6" fill="#fff" />
+                    <circle cx="15" cy="17" r="2.6" fill="#fff" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* 导入状态 / 头像后台加载进度条（仅活动时展示） */}
+            {(hasStatusNotice || showFaceMeter) && (
+              <div className="ch-ledger__status">
+                {isBusy ? (
+                  <div role="status">
+                    <span>
+                      {t('account.' + (stage || 'busy'))} · {t('account.background')}
+                    </span>
+                    <progress className="ch-ledger__progress" aria-label={t('account.busy')} />
+                  </div>
+                ) : (
+                  (error || stage) && (
+                    <p
+                      role="status"
+                      className={`ch-ledger__status-msg${error ? ' ch-ledger__status-msg--error' : ''}`}
+                    >
+                      {errorText || t('account.' + stage)}
+                    </p>
+                  )
+                )}
+                {showFaceMeter && (
+                  <div className="ch-face-meter">
+                    <div className="ch-face-meter__head">
+                      <span>{t('account.faces')}</span>
+                      <span>
+                        {faceStats.done} / {faceStats.total} ·{' '}
+                        {Math.floor((faceStats.done * 100) / faceStats.total)}%
+                      </span>
+                    </div>
+                    <progress
+                      className="ch-ledger__progress"
+                      aria-label={t('account.faces')}
+                      value={faceStats.done}
+                      max={faceStats.total}
+                    />
+                  </div>
                 )}
               </div>
-              <button
-                className="mg-btn"
-                disabled={disabled}
-                title={tools?.script ?? undefined}
-                onClick={() => (tools?.script ? void perform('launch') : setSettings(true))}
-              >
-                <Play size={15} />
-                {t('account.launch')}
-              </button>
-              <button
-                className="mg-btn mg-btn--ghost"
-                disabled={disabled}
-                aria-expanded={settings}
-                onClick={() => setSettings(!settings)}
-              >
-                <Settings2 size={16} />
-                {t('account.tools')}
-              </button>
-            </div>
-            {settings && (
-              <dialog
-                ref={settingsDialog}
-                aria-label={t('account.tools')}
-                className="m-auto w-[510px] max-w-[94vw] rounded-lg bg-bg-primary text-text-secondary border border-border p-5 text-[13px] shadow-xl backdrop:bg-black/30 space-y-3"
-                onClose={() => {
-                  setSettings(false);
-                  if (error === 'chooseDirectory') report('');
+            )}
+
+            {/* 第二行：8 项常备物资横排 + 第三行：羁绊分布互动标尺 */}
+            {snapshot && (
+              <LedgerDetails
+                revision={revision}
+                data={snapshot}
+                catalog={catalog}
+                bond={bond}
+                choose={(key) => {
+                  setView('servants');
+                  setBond((prev) => (prev === key ? '' : key));
                 }}
-              >
-                <div className="flex justify-between items-center">
-                  <strong className="text-base text-text-primary">{t('account.tools')}</strong>
+              />
+            )}
+          </div>
+
+          {/* 主图鉴舞台 */}
+          {snapshot ? (
+            <div className="ch-gallery-shell">
+              <div className="ch-toolbar">
+                <div className="seg">
+                  {(['servants', 'items'] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      className={`seg__item${view === k ? ' active' : ''}`}
+                      aria-pressed={view === k}
+                      onClick={() => setView(k)}
+                    >
+                      {t('account.' + k)} · {snapshot[k].length}
+                    </button>
+                  ))}
+                </div>
+
+                {view === 'servants' ? (
+                  <div className="ch-toolbar__filters">
+                    <input
+                      type="search"
+                      className="input ch-filter-search"
+                      placeholder={t('account.search')}
+                      value={svtSearch}
+                      onChange={(e) => setSvtSearch(e.target.value)}
+                    />
+                    <select
+                      className="select ch-filter-select"
+                      aria-label={t('account.classes')}
+                      value={svtClass}
+                      onChange={(e) => setSvtClass(e.target.value)}
+                    >
+                      <option value="">{t('account.classes')}</option>
+                      {servantClasses.map((c) => (
+                        <option key={c} value={c}>
+                          {getServantClassDisplay(c)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="select ch-filter-select"
+                      aria-label={t('account.allStars')}
+                      value={svtStars}
+                      onChange={(e) => setSvtStars(e.target.value)}
+                    >
+                      <option value="">{t('account.allStars')}</option>
+                      {[5, 4, 3, 2, 1, 0].map((n) => (
+                        <option key={n} value={n}>
+                          {n}★
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={`chip armilla-chip--grand${svtGrand ? ' active' : ''}`}
+                      aria-pressed={svtGrand}
+                      onClick={() => setSvtGrand((v) => !v)}
+                    >
+                      {t('account.grand')}
+                    </button>
+                    <select
+                      className="select ch-filter-select"
+                      aria-label={t('account.sort')}
+                      value={svtSort}
+                      onChange={(e) => setSvtSort(e.target.value)}
+                    >
+                      {['bondDesc', 'bondAsc', 'level', 'number', 'stars'].map((k) => (
+                        <option key={k} value={k}>
+                          {t('account.' + k)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="ch-toolbar__filters">
+                    <input
+                      type="search"
+                      className="input ch-filter-search"
+                      placeholder={t('account.searchItem')}
+                      value={itemSearch}
+                      onChange={(e) => setItemSearch(e.target.value)}
+                    />
+                    <select
+                      className="select ch-filter-select"
+                      aria-label={t('account.categories')}
+                      value={itemCategory}
+                      onChange={(e) => setItemCategory(e.target.value)}
+                    >
+                      <option value="">{t('account.categories')}</option>
+                      {materialGroups.map((k) => (
+                        <option key={k} value={k}>
+                          {t('account.' + k)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="select ch-filter-select"
+                      aria-label={t('account.sort')}
+                      value={itemSort}
+                      onChange={(e) => setItemSort(e.target.value)}
+                    >
+                      <option value="standard">{t('account.standard')}</option>
+                      <option value="quantity">{t('account.quantity')}</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* FGO 风格大 / 小双态切换 */}
+                <div className="ch-size-toggle" role="group" aria-label="图标大小">
                   <button
-                    className="mg-btn mg-btn--ghost mg-btn--sm"
-                    onClick={() => settingsDialog.current?.close()}
+                    type="button"
+                    className={`ch-size-btn${density === 'large' ? ' active' : ''}`}
+                    aria-pressed={density === 'large'}
+                    title="大图标"
+                    onClick={() => updateDensity('large')}
                   >
-                    {t('account.closeFace')}
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <rect x="2" y="2" width="5" height="5" rx="1" />
+                      <rect x="9" y="2" width="5" height="5" rx="1" />
+                      <rect x="2" y="9" width="5" height="5" rx="1" />
+                      <rect x="9" y="9" width="5" height="5" rx="1" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    className={`ch-size-btn${density === 'compact' ? ' active' : ''}`}
+                    aria-pressed={density === 'compact'}
+                    title="小图标"
+                    onClick={() => updateDensity('compact')}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <rect x="1.8" y="1.8" width="3" height="3" rx="0.5" />
+                      <rect x="6.5" y="1.8" width="3" height="3" rx="0.5" />
+                      <rect x="11.2" y="1.8" width="3" height="3" rx="0.5" />
+                      <rect x="1.8" y="6.5" width="3" height="3" rx="0.5" />
+                      <rect x="6.5" y="6.5" width="3" height="3" rx="0.5" />
+                      <rect x="11.2" y="6.5" width="3" height="3" rx="0.5" />
+                      <rect x="1.8" y="11.2" width="3" height="3" rx="0.5" />
+                      <rect x="6.5" y="11.2" width="3" height="3" rx="0.5" />
+                      <rect x="11.2" y="11.2" width="3" height="3" rx="0.5" />
+                    </svg>
                   </button>
                 </div>
-                {error && (
-                  <p role="alert" className="text-text-primary font-medium">
-                    {errorText}
-                  </p>
+              </div>
+
+              <div className="ch-gallery-body">
+                {view === 'servants' ? (
+                  <ServantsWall
+                    data={snapshot}
+                    catalog={catalog}
+                    bond={bond}
+                    density={density}
+                    search={svtSearch}
+                    cls={svtClass}
+                    stars={svtStars}
+                    grand={svtGrand}
+                    sort={svtSort}
+                  />
+                ) : (
+                  <ItemsWall
+                    revision={revision}
+                    data={snapshot}
+                    catalog={catalog}
+                    density={density}
+                    search={itemSearch}
+                    category={itemCategory}
+                    sort={itemSort}
+                  />
                 )}
-                <strong>{t('account.guide')}</strong>
-                <ol className="list-decimal pl-5 space-y-1">
-                  {['step1', 'step2', 'step3'].map((k) => (
-                    <li key={k}>{t('account.' + k)}</li>
-                  ))}
-                </ol>
+              </div>
+            </div>
+          ) : (
+            <div className="card ch-empty-state">
+              <FileUp size={26} style={{ color: 'var(--text-muted)' }} />
+              <p style={{ margin: 0 }}>
+                {t(!desktop ? 'account.desktop' : loading ? 'account.busy' : 'account.empty')}
+              </p>
+              <p className="ch-empty-state__sub">{t('account.privacy')}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 抓包设置与说明弹窗 */}
+      {settings && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('account.tools')}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSettings();
+          }}
+        >
+          <div className="modal ch-settings-modal">
+            <div className="modal__head">
+              <strong style={{ fontSize: 15 }}>{t('account.tools')}</strong>
+              <button
+                type="button"
+                className="btn btn--sm btn--ghost"
+                aria-label={t('account.closeFace')}
+                onClick={closeSettings}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="modal__body ch-settings-body">
+              {error && (
+                <p role="alert" className="ch-ledger__status-msg ch-ledger__status-msg--error">
+                  {errorText}
+                </p>
+              )}
+              <strong className="ch-settings-guide">{t('account.guide')}</strong>
+              <ol className="ch-settings-steps">
+                {(['step1', 'step2', 'step3'] as const).map((k) => (
+                  <li key={k}>{t('account.' + k)}</li>
+                ))}
+              </ol>
+              <div>
                 <button
-                  className="mg-btn mg-btn--sm"
+                  type="button"
+                  className="btn btn--sm"
                   disabled={!desktop}
                   onClick={() =>
                     void openUrl('https://github.com/L-Molish/PaperMoon-FGOHelper/releases').catch(
@@ -265,111 +626,66 @@ function Library({ region }: { region: GameDataRegion }) {
                     )
                   }
                 >
-                  <ExternalLink size={14} />
+                  <ExternalLink size={13} />
                   {t('account.paperMoon')}
                 </button>
-                <p>{t('account.privacy')}</p>
+              </div>
+              <p className="ch-settings-privacy">{t('account.privacy')}</p>
+
+              <div className="ch-settings-paths">
                 {(['script', 'directory'] as const).map((key) => (
-                  <div key={key} className="flex items-center gap-2">
+                  <div key={key} className="ch-settings-path-row">
                     <button
-                      className="mg-btn mg-btn--sm"
+                      type="button"
+                      className="btn btn--sm"
                       disabled={disabled}
                       onClick={() => void perform(key)}
                     >
                       {t('account.' + key)}
                     </button>
-                    <span className="truncate" title={tools?.[key] ?? undefined}>
+                    <span className="ch-settings-path-val" title={tools?.[key] ?? undefined}>
                       {tools?.[key] || t('account.notSet')}
                     </span>
                   </div>
                 ))}
                 {(tools?.script || tools?.directory) && (
-                  <button
-                    className="mg-btn mg-btn--ghost mg-btn--sm"
-                    disabled={disabled}
-                    onClick={() => void perform('clear')}
-                  >
-                    {t('account.clear')}
-                  </button>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      disabled={disabled}
+                      onClick={() => void perform('clear')}
+                    >
+                      {t('account.clear')}
+                    </button>
+                  </div>
                 )}
-              </dialog>
-            )}
-            {phase === 'importing' || phase === 'reading' ? (
-              <div role="status" className="text-xs text-text-secondary">
-                {t('account.' + (stage || 'busy'))} · {t('account.background')}
-                <progress
-                  className="block w-full h-1.5 mt-2 accent-accent"
-                  aria-label={t('account.busy')}
-                />
               </div>
-            ) : (
-              (error || stage) && (
-                <p role="status" className="text-[13px] text-text-secondary">
-                  {errorText || t('account.' + stage)}
-                </p>
-              )
-            )}
-            <FaceMeter region={region} />
-          </section>
-          {snapshot && (
-            <Overview
-              revision={revision}
-              data={snapshot}
-              catalog={catalog}
-              bond={bond}
-              choose={(key) => {
-                setView('servants');
-                setBond(bond === key ? '' : key);
-              }}
-            />
-          )}
-          {snapshot ? (
-            <section className="mg-card p-3">
-              <div className="mg-seg mb-3">
-                {(['servants', 'items'] as const).map((k) => (
-                  <button
-                    key={k}
-                    className="mg-seg__item"
-                    data-active={view === k}
-                    aria-pressed={view === k}
-                    onClick={() => setView(k)}
-                  >
-                    {t('account.' + k)} · {snapshot[k].length}
-                  </button>
-                ))}
-              </div>
-              {view === 'servants' ? (
-                <Servants bond={bond} data={snapshot} catalog={catalog} />
-              ) : (
-                <Items revision={revision} data={snapshot} catalog={catalog} />
-              )}
-            </section>
-          ) : (
-            <section className="mg-card py-12 px-6 text-center text-sm text-text-secondary">
-              <FileUp size={26} className="mx-auto mb-3 text-text-muted" />
-              <p>{t(!desktop ? 'account.desktop' : loading ? 'account.busy' : 'account.empty')}</p>
-              <p className="mt-2 text-xs text-text-muted">{t('account.privacy')}</p>
-            </section>
-          )}
+            </div>
+
+            <div className="modal__foot">
+              <button type="button" className="btn btn--sm" onClick={closeSettings}>
+                {t('account.closeFace')}
+              </button>
+            </div>
+          </div>
         </div>
-      }
-    />
+      )}
+    </section>
   );
 }
 
-interface ViewProps {
+interface LedgerDetailsProps {
+  revision: number;
   data: AccountSnapshot;
   catalog: BattleDisplayCatalog | null;
+  bond: BondBucket | '';
+  choose: (key: BondBucket) => void;
 }
 
-function Overview({
-  revision,
-  data,
-  catalog,
-  bond,
-  choose,
-}: ViewProps & { revision: number; bond: BondBucket | ''; choose: (key: BondBucket) => void }) {
+function LedgerDetails({ revision, data, catalog, bond, choose }: LedgerDetailsProps) {
   const { t } = useTranslation();
+
   const segments = useMemo(() => {
     const totals = { maxBond: 0, highBond: 0, tenBond: 0, otherBond: 0 };
     for (const s of data.servants) totals[bondBucket(s.bond_level)]++;
@@ -379,78 +695,266 @@ function Overview({
       percent: ((100 * totals[key]) / (data.servants.length || 1)).toFixed(1),
     }));
   }, [data.servants]);
-  const counts = new Map(data.items.map((i) => [i.id, i.count]));
-  const tea = data.items.filter(
-    ({ id }) =>
-      materials[id]?.[0] === '占星茶壶' ||
-      /占星茶壶|星見のティーポット/.test(catalog?.items?.[id]?.name ?? ''),
+
+  const counts = useMemo(() => new Map(data.items.map((i) => [i.id, i.count])), [data.items]);
+  const tea = useMemo(
+    () =>
+      data.items.filter(
+        ({ id }) =>
+          materials[id]?.[0] === '占星茶壶' ||
+          /占星茶壶|星見のティーポット/.test(catalog?.items?.[id]?.name ?? ''),
+      ),
+    [data.items, catalog],
   );
   const teaId = tea[0]?.id ?? 94065901;
+  const teaCount = useMemo(() => tea.reduce((n, x) => n + x.count, 0), [tea]);
+
+  const supplies = useMemo(
+    () => [
+      { id: 100, label: materials[100][0], fallbackGroup: 'gold', count: counts.get(100) ?? 0 },
+      { id: 101, label: materials[101][0], fallbackGroup: 'silver', count: counts.get(101) ?? 0 },
+      { id: 102, label: materials[102][0], fallbackGroup: 'bronze', count: counts.get(102) ?? 0 },
+      { id: 104, label: materials[104][0], fallbackGroup: 'aqua', count: counts.get(104) ?? 0 },
+      { id: teaId, label: t('account.tea'), fallbackGroup: 'gold', count: teaCount },
+      { id: 1000, label: materials[1000][0], fallbackGroup: 'special', count: counts.get(1000) ?? 0 },
+      { id: 6999, label: materials[6999][0], fallbackGroup: 'special', count: counts.get(6999) ?? 0 },
+      { id: 7999, label: materials[7999][0], fallbackGroup: 'special', count: counts.get(7999) ?? 0 },
+    ],
+    [counts, teaId, teaCount, t],
+  );
+
   return (
-    <section className="mg-card p-3 space-y-3">
-      <div className="grid grid-cols-4 xl:grid-cols-8 gap-2">
-        {[100, 101, 102, 104, teaId, 1000, 6999, 7999].map((id) => {
-          const label = id === teaId ? t('account.tea') : materials[id][0];
-          return (
-            <div
-              key={id}
-              className="flex items-center gap-1.5 rounded-md bg-bg-secondary px-1.5 py-2"
-            >
-              <ItemIcon revision={revision} id={id} label={label} region={data.region} />
-              <div className="min-w-0">
-                <div className="truncate text-xs text-text-secondary" title={label}>
-                  {label}
-                </div>
-                <strong className="tabular-nums text-base">
-                  {(id === teaId
-                    ? tea.reduce((n, x) => n + x.count, 0)
-                    : (counts.get(id) ?? 0)
-                  ).toLocaleString()}
-                </strong>
-              </div>
+    <>
+      {/* 第二行：8 项常备物资单行横排（每项 30×30px 实机道具底框） */}
+      <div className="ch-supplies">
+        {supplies.map((s) => (
+          <div key={s.id} className="ch-supply" title={`${s.label}：${s.count.toLocaleString()}`}>
+            <LazyMaterialTile
+              id={s.id}
+              name={s.label}
+              count={null}
+              region={data.region}
+              revision={revision}
+              background={catalog?.items?.[s.id]?.background}
+              fallbackGroup={s.fallbackGroup}
+              size="sm"
+              showLabel={false}
+              title={`${s.label}：${s.count.toLocaleString()}`}
+            />
+            <div className="ch-supply__info">
+              <span className="ch-supply__lbl">{s.label}</span>
+              <span className="ch-supply__val">{s.count.toLocaleString()}</span>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
-      <div className="al-distribution" role="group" aria-label={t('account.distribution')}>
-        <div className="al-legend">
-          <strong>{t('account.distribution')}</strong>
+
+      {/* 第三行：羁绊分布互动标尺 */}
+      <div className="ch-bond-strip" role="group" aria-label={t('account.distribution')}>
+        <div className="ch-bond-legend">
+          <span className="ch-bond-legend__title">{t('account.distribution')}</span>
           {segments.map(({ key, count, percent }) => (
             <button
               key={key}
+              type="button"
+              className={`ch-bond-pill${bond === key ? ' active' : ''}`}
               data-bond={key}
               aria-pressed={bond === key}
-              title={t('account.' + key) + ' · ' + percent + '%'}
+              title={`${t('account.' + key)} · ${percent}%`}
               onClick={() => choose(key)}
             >
-              <span aria-hidden="true" />
-              {t('account.' + key)}
+              <span
+                className="ch-bond-pill__dot"
+                style={{ background: BOND_COLORS[key] }}
+                aria-hidden="true"
+              />
+              <span>{t('account.' + key)}</span>
               <b>{count}</b>
             </button>
           ))}
         </div>
-        <div className="al-bar">
+
+        <div className={`ch-bond-bar${bond ? ' filtering' : ''}`}>
           {segments.map(({ key, count, percent }) => {
             if (!count) return null;
-            const label = t('account.' + key) + ' · ' + count + ' · ' + percent + '%';
+            const label = `${t('account.' + key)} · ${count} · ${percent}%`;
             return (
               <button
                 key={key}
+                type="button"
+                className={bond === key ? 'active' : undefined}
                 data-bond={key}
                 aria-pressed={bond === key}
                 aria-label={label}
                 title={label}
-                style={{ flex: count }}
+                style={{ flex: count, background: BOND_COLORS[key] }}
                 onClick={() => choose(key)}
               />
             );
           })}
         </div>
       </div>
-    </section>
+    </>
   );
 }
-function Portrait({
+
+interface LazyMaterialTileProps {
+  id: number;
+  name: string;
+  count: number | null;
+  region: GameDataRegion;
+  revision: number;
+  background?: string | null;
+  fallbackGroup?: string | null;
+  size: 'sm' | 'md' | 'lg';
+  showLabel?: boolean;
+  title?: string;
+}
+
+function LazyMaterialTile({
+  id,
+  name,
+  count,
+  region,
+  revision,
+  background,
+  fallbackGroup,
+  size,
+  showLabel,
+  title,
+}: LazyMaterialTileProps) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const node = anchor.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || !alive) return;
+      observer.disconnect();
+      void resolveMaafgoAssetUrl('item', id, region, undefined, false)
+        .then((url) => {
+          if (alive) setIconUrl(url);
+        })
+        .catch(() => {
+          if (alive) setIconUrl(null);
+        });
+    });
+    observer.observe(node);
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+  }, [id, region, revision]);
+
+  return (
+    <div ref={anchor} style={{ flex: 'none' }}>
+      <MaterialTileFrame
+        name={name}
+        count={count}
+        iconUrl={iconUrl}
+        background={background}
+        fallbackGroup={fallbackGroup}
+        size={size}
+        showLabel={showLabel}
+        title={title}
+      />
+    </div>
+  );
+}
+
+type FaceSelection = {
+  servant: OwnedServant;
+  displayName: string;
+  frame: FgoServantFrameTier;
+  region: GameDataRegion;
+  url: string;
+  avatarUrl: string | null;
+  setUrl: (next: string) => void;
+};
+
+interface ServantCardItemProps {
+  servant: OwnedServant;
+  displayName: string;
+  region: GameDataRegion;
+  density: ChaldeaDensity;
+  onSelect: (selection: FaceSelection) => void;
+}
+
+function ServantCardItem({
+  servant,
+  displayName,
+  region,
+  density,
+  onSelect,
+}: ServantCardItemProps) {
+  const { t } = useTranslation();
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [customUrl, setCustomUrl] = useState(
+    () => localStorage.getItem('asterloop.face.' + region + '.' + servant.id) ?? '',
+  );
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const node = hostRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!live || !entry.isIntersecting) return;
+      observer.disconnect();
+      void accountFace(servant.id, region, customUrl)
+        .then((value) => {
+          if (live) setAvatarUrl(value);
+        })
+        .catch(() => {
+          if (live) setAvatarUrl(null);
+        });
+    });
+    observer.observe(node);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [servant.id, region, customUrl]);
+
+  const frame = portraitFrame(servant);
+  const bBucket = bondBucket(servant.bond_level);
+  const clsDisplay = getServantClassDisplay(normalizeServantClassKey(servant.class));
+  const skillsStr = servant.skills.map((n) => n ?? '—').join('/');
+  const hoverTip = `${displayName} · ${clsDisplay}${servant.skills.length ? ` · ${t('account.skills')} ${skillsStr}` : ''}`;
+
+  return (
+    <div ref={hostRef}>
+      <FgoCardFrame
+        frame={frame}
+        name={displayName}
+        avatarUrl={avatarUrl}
+        level={servant.level}
+        np={servant.np}
+        bond={servant.bond_level}
+        bondLimit={servant.bond_limit}
+        bondBucket={bBucket}
+        hoverTip={hoverTip}
+        density={density}
+        ariaLabel={`${displayName} · ${t('account.portrait')}`}
+        onClick={() =>
+          onSelect({
+            servant,
+            displayName,
+            frame,
+            region,
+            url: customUrl,
+            avatarUrl,
+            setUrl: setCustomUrl,
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function StageThumb({
   id,
   region,
   name,
@@ -461,87 +965,50 @@ function Portrait({
   name: string;
   url?: string;
 }) {
-  const ref = useRef<HTMLSpanElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!live || !entry.isIntersecting) return;
-      observer.disconnect();
-      void accountFace(id, region, url)
-        .then((value) => {
-          if (live) setSrc(value);
-        })
-        .catch(() => {
-          if (live) setSrc(null);
-        });
-    });
-    observer.observe(ref.current!);
+    void accountFace(id, region, url)
+      .then((value) => {
+        if (live) setSrc(value);
+      })
+      .catch(() => {
+        if (live) setSrc(null);
+      });
     return () => {
       live = false;
-      observer.disconnect();
     };
   }, [id, region, url]);
+
   return (
-    <span ref={ref} className="block size-[60px] overflow-hidden rounded">
+    <span className="ch-stage-thumb">
       {src ? (
-        <img className="size-full object-cover" alt={name} src={src} onError={() => setSrc(null)} />
+        <img alt={name} src={src} onError={() => setSrc(null)} />
       ) : (
-        <ServantFace id={id} name={name} region={region} size={60} localOnly />
+        <ServantFace id={id} name={name} region={region} size={56} localOnly />
       )}
     </span>
   );
 }
 
-type FaceSelection = {
-  id: number;
-  name: string;
-  region: GameDataRegion;
-  url: string;
-  setUrl: (next: string) => void;
-};
-function AccountPortrait({
-  id,
-  region,
-  name,
-  show,
-  frame,
-}: Pick<FaceSelection, 'id' | 'region' | 'name'> & {
-  frame: ReturnType<typeof portraitFrame>;
-  show: (selection: FaceSelection) => void;
-}) {
-  const { t } = useTranslation();
-  const [url, setUrl] = useState(
-    () => localStorage.getItem('asterloop.face.' + region + '.' + id) ?? '',
-  );
-  return (
-    <button
-      type="button"
-      className="al-frame"
-      data-frame={frame}
-      onClick={() => show({ id, region, name, url, setUrl })}
-      title={t('account.portrait')}
-      aria-label={name + ' · ' + t('account.portrait')}
-    >
-      <Portrait key={url} id={id} name={name} region={region} url={url} />
-    </button>
-  );
-}
 function FaceDialog({
-  id,
-  name,
+  servant,
+  displayName,
+  frame,
   region,
   url,
+  avatarUrl,
   setUrl,
   close,
 }: FaceSelection & { close: () => void }) {
   const { t } = useTranslation();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [options, setOptions] = useState<FaceOption[] | null>(null);
+  const [activeUrl, setActiveUrl] = useState(url);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(avatarUrl);
+
   useEffect(() => {
     let active = true;
-    dialog.current?.showModal();
-    void servantFaceOptions(id, region).then(
+    void servantFaceOptions(servant.id, region).then(
       (rows) => {
         if (active) setOptions(rows ?? []);
       },
@@ -552,73 +1019,170 @@ function FaceDialog({
     return () => {
       active = false;
     };
-  }, [id, region]);
+  }, [servant.id, region]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') close();
+    }
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [close]);
+
   function select(next: string) {
-    const key = 'asterloop.face.' + region + '.' + id;
+    const key = 'asterloop.face.' + region + '.' + servant.id;
     if (next) localStorage.setItem(key, next);
     else localStorage.removeItem(key);
+    setActiveUrl(next);
     setUrl(next);
-    dialog.current?.close();
+    void accountFace(servant.id, region, next)
+      .then((resolved) => setPreviewUrl(resolved))
+      .catch(() => {});
   }
+
+  const clsDisplay = getServantClassDisplay(normalizeServantClassKey(servant.class));
+  const activeSkills = servant.skills.slice(0, 3);
+  const appendSkills = servant.skills.slice(3);
+
   return (
-    <dialog
-      onClose={close}
-      ref={dialog}
-      aria-label={t('account.portrait')}
-      className="m-auto rounded-lg bg-bg-primary text-text-primary border border-border p-4 w-[370px] max-h-[70vh] shadow-xl backdrop:bg-black/30"
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={displayName}
       onClick={(e) => {
-        if (e.target === e.currentTarget) dialog.current?.close();
+        if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="flex justify-between items-center gap-2">
-        <strong className="truncate">{name}</strong>
-        <button className="mg-btn mg-btn--ghost mg-btn--sm" onClick={() => dialog.current?.close()}>
-          {t('account.closeFace')}
-        </button>
-      </div>
-      {options?.length ? (
-        <div className="grid grid-cols-4 gap-2 my-3">
-          {options.map((o) => {
-            const label =
-              o.kind === 'costume'
-                ? o.name || t('account.costume') + ' ' + o.id
-                : t('account.stage' + o.id, { defaultValue: o.id });
-            return (
-              <button
-                key={o.kind + o.id}
-                title={label}
-                className="grid justify-items-center p-1 rounded hover:bg-bg-hover aria-pressed:ring-2 ring-accent cursor-pointer"
-                aria-pressed={url === o.url}
-                onClick={() => select(o.url)}
-              >
-                <Portrait id={id} region={region} name={name} url={o.url} />
-                <span className="text-xs truncate w-full mt-1">{label}</span>
-              </button>
-            );
-          })}
+      <div className="modal ch-face-modal">
+        <div className="modal__head">
+          <strong style={{ fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {displayName}
+          </strong>
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            aria-label={t('account.closeFace')}
+            onClick={close}
+          >
+            ✕
+          </button>
         </div>
-      ) : (
-        <p className="my-3 text-sm">{t(options ? 'account.faceMissing' : 'account.busy')}</p>
-      )}
-      <button className="mg-btn w-full" onClick={() => select('')}>
-        {t('account.resetFace')}
-      </button>
-    </dialog>
+
+        <div className="modal__body">
+          {/* 从者档案摘要 + 主动技能（及追加技能） */}
+          <div className="ch-face-hero">
+            <div className="ch-face-hero__thumb">
+              <FgoCardFrame
+                frame={frame}
+                name={displayName}
+                avatarUrl={previewUrl}
+                density="compact"
+                ariaLabel={displayName}
+              />
+            </div>
+
+            <div className="ch-face-hero__meta">
+              <div className="ch-face-hero__headline">
+                {servant.rarity ?? '—'}★ · {clsDisplay} ·{' '}
+                <span className="ch-face-hero__frame">{FRAME_LABELS[frame]}</span>
+              </div>
+              <div className="ch-face-hero__stats">
+                Lv.{servant.level ?? '—'} · NP{servant.np ?? '—'} · {t('account.bond')}{' '}
+                {servant.bond_level ?? '—'}/{servant.bond_limit ?? '—'}
+                {(servant.grail_count ?? 0) > 0 ? ` · 圣杯 ×${servant.grail_count}` : ''}
+              </div>
+              <div className="ch-face-skills">
+                <span className="ch-face-skills__label">{t('account.skills')}</span>
+                {(activeSkills.length ? activeSkills : [null, null, null]).map((lv, idx) => (
+                  <span key={idx} className="ch-skill-pill" title={`主动技能 ${idx + 1}`}>
+                    {lv ?? '—'}
+                  </span>
+                ))}
+              </div>
+              {appendSkills.length > 0 && (
+                <div className="ch-face-skills">
+                  <span className="ch-face-skills__label">追加</span>
+                  {appendSkills.map((lv, idx) => (
+                    <span key={idx} className="ch-skill-pill" title={`追加技能 ${idx + 1}`}>
+                      {lv ?? '—'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 灵基阶段 / 灵衣头像切换 */}
+          {options?.length ? (
+            <div className="ch-face-stages">
+              {options.map((o) => {
+                const label =
+                  o.kind === 'costume'
+                    ? o.name || `${t('account.costume')} ${o.id}`
+                    : t('account.stage' + o.id, { defaultValue: o.id });
+                const isActive = activeUrl === o.url;
+                return (
+                  <button
+                    key={o.kind + o.id}
+                    type="button"
+                    title={label}
+                    className={`ch-stage-btn${isActive ? ' active' : ''}`}
+                    aria-pressed={isActive}
+                    onClick={() => select(o.url)}
+                  >
+                    <StageThumb id={servant.id} region={region} name={displayName} url={o.url} />
+                    <span className="ch-stage-btn__label">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p style={{ margin: '4px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
+              {t(options ? 'account.faceMissing' : 'account.busy')}
+            </p>
+          )}
+        </div>
+
+        <div className="modal__foot">
+          <button type="button" className="btn btn--sm" onClick={() => select('')}>
+            {t('account.resetFace')}
+          </button>
+          <button type="button" className="btn btn--sm btn--primary" onClick={close}>
+            完成
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
-function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
-  const { t } = useTranslation();
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<FaceSelection | null>(null);
-  const [cls, setCls] = useState('');
-  const [grand, setGrand] = useState(false);
-  const [stars, setStars] = useState('');
-  const [sort, setSort] = useState('bondDesc');
+interface ServantsWallProps {
+  data: AccountSnapshot;
+  catalog: BattleDisplayCatalog | null;
+  bond: string;
+  density: ChaldeaDensity;
+  search: string;
+  cls: string;
+  stars: string;
+  grand: boolean;
+  sort: string;
+}
 
-  const classes = [...new Set(data.servants.map((s) => normalizeServantClassKey(s.class)))].filter(
-    Boolean,
-  );
+function ServantsWall({
+  data,
+  catalog,
+  bond,
+  density,
+  search,
+  cls,
+  stars,
+  grand,
+  sort,
+}: ServantsWallProps) {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<FaceSelection | null>(null);
+
   const rows = useMemo(() => {
     const keyword = search.trim().toLowerCase();
     return data.servants
@@ -628,8 +1192,9 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
           (bond && bondBucket(s.bond_level) !== bond) ||
           (cls && normalizeServantClassKey(s.class) !== cls) ||
           (stars && String(s.rarity) !== stars)
-        )
+        ) {
           return false;
+        }
         const meta = catalog?.servants[s.id];
         return (
           !keyword ||
@@ -650,169 +1215,50 @@ function Servants({ data, catalog, bond }: ViewProps & { bond: string }) {
 
   return (
     <>
-      <div className="flex items-center gap-2 flex-wrap mb-3">
-        <input
-          type="search"
-          className="mg-input grow min-w-36"
-          placeholder={t('account.search')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
-          className="mg-select"
-          aria-label={t('account.classes')}
-          value={cls}
-          onChange={(e) => setCls(e.target.value)}
-        >
-          <option value="">{t('account.classes')}</option>
-          {classes.map((c) => (
-            <option key={c} value={c}>
-              {getServantClassDisplay(c)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="mg-select"
-          aria-label={t('account.allStars')}
-          value={stars}
-          onChange={(e) => setStars(e.target.value)}
-        >
-          <option value="">{t('account.allStars')}</option>
-          {[5, 4, 3, 2, 1, 0].map((n) => (
-            <option key={n} value={n}>
-              {n}★
-            </option>
-          ))}
-        </select>
-        <button
-          className={'mg-btn ' + (grand ? 'mg-btn--primary' : '')}
-          aria-pressed={grand}
-          onClick={() => setGrand(!grand)}
-        >
-          {t('account.grand')}
-        </button>
-        <select
-          className="mg-select"
-          aria-label={t('account.sort')}
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-        >
-          {['bondDesc', 'bondAsc', 'level', 'number', 'stars'].map((k) => (
-            <option key={k} value={k}>
-              {t('account.' + k)}
-            </option>
-          ))}
-        </select>
-      </div>
       {selected && <FaceDialog {...selected} close={() => setSelected(null)} />}
-      <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,216px),1fr))]">
-        {rows.map((s) => (
-          <article key={s.id} className="al-owned flex items-center gap-2.5 p-2 rounded-md">
-            <AccountPortrait
-              frame={portraitFrame(s)}
-              show={setSelected}
-              id={s.id}
-              name={s.name}
+      {rows.length > 0 ? (
+        <div className="svt-grid" data-density={density}>
+          {rows.map((s) => (
+            <ServantCardItem
+              key={s.id}
+              servant={s}
+              displayName={catalog?.servants[s.id]?.name || s.name}
               region={data.region}
+              density={density}
+              onSelect={setSelected}
             />
-            <div className="min-w-0 whitespace-nowrap text-[12px] text-text-secondary tabular-nums leading-[18px]">
-              <h3 className="truncate font-semibold text-[13px] text-text-primary" title={s.name}>
-                {catalog?.servants[s.id]?.name || s.name}
-              </h3>
-              <div>
-                Lv.{s.level ?? '—'} · NP
-                {s.np ?? '—'}
-              </div>
-              <div className="al-bond" data-bond={bondBucket(s.bond_level)}>
-                {t('account.bond')} {s.bond_level ?? '—'}/{s.bond_limit ?? '—'}
-              </div>
-              <div>
-                {t('account.skills')} {s.skills.map((n) => n ?? '—').join('/')}
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-      {!rows.length && (
-        <p className="text-center text-sm py-6 text-text-muted">{t('account.none')}</p>
+          ))}
+        </div>
+      ) : (
+        <div className="ch-empty-gallery">{t('account.none')}</div>
       )}
     </>
   );
 }
 
-function FaceMeter({ region }: { region: GameDataRegion }) {
-  const { t } = useTranslation();
-  const { done, total } = useSyncExternalStore(subscribeFaces, () => faceProgress(region));
-  if (done >= total) return null;
-  return (
-    <div className="text-xs text-text-secondary tabular-nums">
-      <div className="flex justify-between">
-        <span>{t('account.faces')}</span>
-        <span>
-          {done} / {total} · {Math.floor((done * 100) / total)}%
-        </span>
-      </div>
-      <progress
-        className="block w-full h-1.5 mt-1 accent-accent"
-        aria-label={t('account.faces')}
-        value={done}
-        max={total}
-      />
-    </div>
-  );
-}
-function ItemIcon({
-  id,
-  label,
-  region,
-  revision,
-}: {
+interface ItemsWallProps {
   revision: number;
-  id: number;
-  label: string;
-  region: GameDataRegion;
-}) {
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || !alive) return;
-      observer.disconnect();
-      void resolveMaafgoAssetUrl('item', id, region, undefined, false)
-        .then((url) => {
-          if (alive) setSrc(url);
-        })
-        .catch(() => {
-          if (alive) setSrc(null);
-        });
-    });
-    observer.observe(anchor.current!);
-    return () => {
-      alive = false;
-      observer.disconnect();
-    };
-  }, [id, region, revision]);
-  return (
-    <span ref={anchor} className="block size-9 shrink-0">
-      {src ? (
-        <img src={src} alt="" width={36} height={36} onError={() => setSrc(null)} />
-      ) : (
-        <span title={label} className="grid place-items-center size-9 text-text-muted">
-          <Package size={20} />
-        </span>
-      )}
-    </span>
-  );
+  data: AccountSnapshot;
+  catalog: BattleDisplayCatalog | null;
+  density: ChaldeaDensity;
+  search: string;
+  category: string;
+  sort: string;
 }
 
-function Items({ data, catalog, revision }: ViewProps & { revision: number }) {
+function ItemsWall({
+  data,
+  catalog,
+  revision,
+  density,
+  search,
+  category,
+  sort,
+}: ItemsWallProps) {
   const { t } = useTranslation();
-  const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [category, setCategory] = useState('');
-  const [sort, setSort] = useState('standard');
   const keyword = search.trim().toLowerCase();
+
   const sections = [
     ['special'],
     ['gold'],
@@ -822,104 +1268,79 @@ function Items({ data, catalog, revision }: ViewProps & { revision: number }) {
     ['piece'],
     ['other'],
   ];
-  const rows = data.items
-    .map((row) => ({ ...row, ...materialInfo(row.id, catalog?.items?.[row.id]?.name) }))
-    .filter(
-      (r) =>
-        (!category || r.group === category) &&
-        (r.label.toLowerCase().includes(keyword) || String(r.id).includes(keyword)),
-    )
-    .sort(
-      (a, b) =>
-        (sort === 'quantity'
-          ? b.count - a.count
-          : materialGroups.indexOf(a.group) - materialGroups.indexOf(b.group)) || a.id - b.id,
-    );
+
+  const rows = useMemo(
+    () =>
+      data.items
+        .map((row) => ({ ...row, ...materialInfo(row.id, catalog?.items?.[row.id]?.name) }))
+        .filter(
+          (r) =>
+            (!category || r.group === category) &&
+            (r.label.toLowerCase().includes(keyword) || String(r.id).includes(keyword)),
+        )
+        .sort(
+          (a, b) =>
+            (sort === 'quantity'
+              ? b.count - a.count
+              : materialGroups.indexOf(a.group) - materialGroups.indexOf(b.group)) || a.id - b.id,
+        ),
+    [data.items, catalog, category, keyword, sort],
+  );
+
+  if (!rows.length) {
+    return <div className="ch-empty-gallery">{t('account.none')}</div>;
+  }
+
   return (
     <>
-      <div className="flex gap-2 flex-wrap mb-3">
-        <input
-          type="search"
-          className="mg-input grow min-w-36"
-          placeholder={t('account.searchItem')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select
-          className="mg-select"
-          aria-label={t('account.categories')}
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          <option value="">{t('account.categories')}</option>
-          {materialGroups.map((k) => (
-            <option key={k} value={k}>
-              {t('account.' + k)}
-            </option>
-          ))}
-        </select>
-        <select
-          className="mg-select"
-          aria-label={t('account.sort')}
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-        >
-          <option value="standard">{t('account.standard')}</option>
-          <option value="quantity">{t('account.quantity')}</option>
-        </select>
-      </div>
       {(sort === 'quantity' ? [Array.from<string>(materialGroups)] : sections).map((groups) => {
         const list = rows.filter((row) => groups.includes(row.group));
         if (!list.length) return null;
         const misc = groups[0] === 'other' && !keyword && !category;
         const title = groups.map((k) => t('account.' + k)).join(' · ');
         return (
-          <section key={groups[0]} className="mb-4">
+          <section key={groups[0]} className="mat-section">
             {sort !== 'quantity' && (
-              <h3 className="text-[13px] font-semibold mb-2 flex gap-2 items-center">
+              <div className="mat-section__head">
                 {misc ? (
                   <button
-                    className="mg-btn mg-btn--sm"
+                    type="button"
+                    className="btn btn--sm ch-mat-toggle"
                     aria-expanded={expanded}
-                    onClick={() => setExpanded(!expanded)}
+                    onClick={() => setExpanded((v) => !v)}
                   >
-                    {expanded ? '▾' : '▸'} {title}
+                    {expanded ? '▾' : '▸'} {title} {list.length}
                   </button>
                 ) : (
-                  title
+                  <>
+                    <span>{title}</span>
+                    <span className="ch-mat-count">{list.length}</span>
+                  </>
                 )}
-                <span className="text-text-muted font-normal">{list.length}</span>
-              </h3>
+                <span className="mat-section__line" aria-hidden="true" />
+              </div>
             )}
             {(!misc || expanded) && (
-              <div className="grid gap-1.5 grid-cols-[repeat(auto-fill,minmax(112px,1fr))]">
+              <div className="mat-grid" data-density={density}>
                 {list.map((r) => (
-                  <article
+                  <LazyMaterialTile
                     key={r.id}
-                    className="rounded-md border border-border bg-bg-secondary px-2 py-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <ItemIcon
-                        revision={revision}
-                        id={r.id}
-                        label={r.label}
-                        region={data.region}
-                      />
-                      <strong className="text-sm tabular-nums">{r.count.toLocaleString()}</strong>
-                    </div>
-                    <div title={r.label} className="truncate text-xs mt-1 text-text-secondary">
-                      {r.label}
-                    </div>
-                  </article>
+                    id={r.id}
+                    name={r.label}
+                    count={r.count}
+                    region={data.region}
+                    revision={revision}
+                    background={catalog?.items?.[r.id]?.background}
+                    fallbackGroup={r.group}
+                    size={density === 'compact' ? 'md' : 'lg'}
+                    showLabel={density === 'large'}
+                  />
                 ))}
               </div>
             )}
           </section>
         );
       })}
-      {!rows.length && (
-        <p className="text-center text-sm py-6 text-text-muted">{t('account.none')}</p>
-      )}
     </>
   );
 }

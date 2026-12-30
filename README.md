@@ -1,28 +1,31 @@
 <p align="center">
-  <img src="./assets/Asterloop.png" alt="星回 Asterloop" width="104" height="104" />
+  <img src="./src-tauri/icons/icon.png" alt="Armilla 穹仪" width="104" height="104" />
 </p>
 
-<h1 align="center">星回 Asterloop</h1>
+<h1 align="center">Armilla 穹仪</h1>
 
 <p align="center">面向 FGO 日常周回、终章柱子战与账号管理的 Windows 个人工作台</p>
 
 <p align="center">
-  v1.7.0 · Windows x64 便携版 ·
+  v2.0.0 · Windows x64 便携版 ·
   <a href="./NOTICE.md">上游归属</a>
 </p>
 
-解压后运行 `Asterloop.exe`。手动升级时请先退出旧程序，备份并保留 `config/` 和 `debug/`，将压缩包内 `Asterloop/` 的内容覆盖到原程序所在目录。星回也可通过左下角「信息」检查更新，校验发布签名和文件完整性。
+解压后运行 `Armilla.exe`。从旧版星回首次升级时，请先退出程序并备份整个目录，保留原有配置、调试记录和同步标记，将旧版主程序和图标移出运行目录，再把压缩包内 `Armilla/` 的内容平铺到原目录。此后可在「信息」中检查 Armilla 更新，程序会校验发布签名和文件完整性。
 
-## 重复刷取
+## v2.0.0 更新
+
+星回 Asterloop 自本版起更名为 **Armilla 穹仪**。工作台统一使用浅色界面，顶部可切换「后勤整理」「周回刷取」「我的迦勒底」和「更多功能」。运行中可按 F10 停止任务。升级沿用原有配置格式与本机账号存储位置。
+
+## 周回刷取
 
 **运行进度**随真实胜场更新。底栏显示已完成场数、百分比、剩余场数和当前阶段。首胜后按最近最多五次有效间隔估算平均用时与剩余时间，跳过仓满整理和异常长间隔。战败、撤退与进本重试不计场，胜利后停在羁绊画面仍计入。切页保留进度，结束后定格，新一轮启动才归零。
-
 
 **挂机保护**识别到操作无效等阻断弹窗后立即留图并停止。连续 3 分钟无有效推进会停止并告警，持续收到识别回调的指定助战等待除外。
 
 **本轮换人**随编队确认更新队伍头像和候补队列。缺失候补标为已跳过，原名单保留。停机后可主动从自定义名单移除本轮已上场从者。
 
-选好本地编队方案，核对游戏内队伍，再从底栏设置场数、苹果和茶壶。中栏展示六个号位的规则标记和有序候补队列，右栏依次放置周回模式、羁绊处理和常规战斗设置。
+选择本地编队方案后，请手动核对游戏内队伍、候补顺序、场数和道具用量。切换模式时，以下设置按各自的保存规则生效。
 
 | 普通周回与柱子战 | 生效方式 |
 | --- | --- |
@@ -34,28 +37,19 @@
 
 **启动确认**集中展示本轮队伍、候补顺序和触发条件，突出提示出售 5★ 种火与消耗梦火。弹窗内的任务参数默认仅本轮生效，勾选「同时保存到常用配置」才会写回。取消或关闭会丢弃本次修改。
 
-## 我的账号库
+## 我的迦勒底
 
-Windows 上使用 MuMu Android 15 导出本人国服账号的完整 `toplogin` 后，可以从剪贴板导入、选择文件或拖入单个文件。星回在本机用 Rust 解析 JSON、URL 转义和 Base64 数据。
+Windows 上使用 MuMu Android 15 导出本人国服账号的完整 `toplogin` 后，可以从剪贴板导入、选择文件或拖入单个文件。Armilla 在本机用 Rust 解析 JSON、URL 转义和 Base64 数据。
 
 「导入文件」旁的下拉箭头可导入目录最新文件。默认目录为 `%LOCALAPPDATA%\Asterloop\capture`，首次使用且没有可导入文件时，会提示选择工具的导出目录。外部工具和导出文件请放在同步目录之外。
 
-- **从者**可按名称、职阶、星级和冠位筛选。点击羁绊分布条或图例可筛选对应从者，再次点击取消。头像框显示稀有度、圣杯升级与冠位，点击头像可切换灵基阶段或灵衣。**素材**可按名称、分类查找或按数量排序。
+- **从者**可按名称、职阶、星级和冠位筛选。点击羁绊分布条或图例可筛选对应从者，再次点击取消。八档静态头像框区分稀有度、圣杯强化和冠位，点击头像可切换灵基阶段或灵衣。**素材**可按名称、分类查找或按数量排序。
 - **换人选将**支持「仅看已持有」「隐藏已满羁绊」及羁绊升降序。尚未导入时仍可使用完整图鉴。
 - 快照按区服保存在本机，展示最近一次导入的数据，刷取中不会实时扣减。原文件由用户保管，请将外部工具和抓包输出放在同步目录之外。
 
-## 其他入口
+## 后勤整理与更多功能
 
-「无限池」与「友情与搓丸子」保留独立设置。自动喂从者前可先测试目标选择。其余常用任务可从「更多」固定到左栏，共用设备连接。
-
-<details>
-<summary>早期版本界面参考</summary>
-
-| 普通周回 | 终章柱子战 |
-| --- | --- |
-| ![普通周回](./docs/screenshots/01_farming_normal.png) | ![柱子战](./docs/screenshots/02_farming_pillar_5star.png) |
-
-</details>
+「后勤整理」集中提供无限池、搓丸子和强化从者三个子页。自动喂从者前可先测试目标选择。其他任务从「更多功能」进入，共用设备连接。
 
 ## 构建与验证
 
@@ -66,6 +60,6 @@ pnpm install --frozen-lockfile
 pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc
 ```
 
-[GitHub Actions](https://github.com/truelinzifeng/Asterloop/actions/workflows/build-windows.yml) 在 Windows 上验证便携包启动、内嵌页面和隔离更新流程。实际模拟器连接、游戏画面识别及外部脚本仍需在对应设备上确认。
+[GitHub Actions](https://github.com/truelinzifeng/Armilla/actions/workflows/build-windows.yml) 在 Windows 上验证便携包启动、内嵌页面和隔离更新流程。实际模拟器连接、游戏画面识别及外部脚本仍需在对应设备上确认。
 
-星回基于 [MaaFgo](https://github.com/xlxyvergil/MaaFgo)、[MXU](https://github.com/MaaXYZ/MXU) 与 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 独立定制，非上游官方发行版。感谢 [Atlas Academy](https://atlasacademy.io/) 提供游戏资料。项目采用 [AGPL-3.0](./LICENSE)，详见 [NOTICE.md](./NOTICE.md)。
+Armilla 基于 [MaaFgo](https://github.com/xlxyvergil/MaaFgo)、[MXU](https://github.com/MaaXYZ/MXU) 与 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 独立定制，非上游官方发行版。感谢 [Atlas Academy](https://atlasacademy.io/) 提供游戏资料。项目采用 [AGPL-3.0](./LICENSE)，详见 [NOTICE.md](./NOTICE.md)。

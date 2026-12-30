@@ -53,7 +53,7 @@ test('bond segments partition the full snapshot, including unknown ranks', () =>
 test('portrait frames promote only grailed low rarities and prioritize grand', () => {
   const frame = (rarity: number, level: number, grail_count = 0, is_grand = false) =>
     portraitFrame({ rarity, level, grail_count, is_grand });
-  assert.equal(frame(0, 65), 'plain');
+  assert.equal(frame(0, 65), 'black');
   for (const n of [1, 2]) {
     assert.equal(frame(n, 69, 1), 'bronze');
     assert.equal(frame(n, 70), 'bronze');
@@ -62,7 +62,14 @@ test('portrait frames promote only grailed low rarities and prioritize grand', (
   assert.equal(frame(3, 79, 1), 'silver');
   for (const n of [1, 2, 3]) assert.equal(frame(n, 80, 2), 'gold');
   for (const n of [4, 5]) assert.equal(frame(n, 90), 'gold');
-  assert.equal(frame(5, 100), 'gilded');
-  assert.equal(frame(1, 120, 20), 'gilded');
-  assert.equal(frame(3, 120, 20, true), 'grand');
+  assert.equal(frame(3, 70), 'silver');
+  for (const n of [0, 1, 2, 3, 4, 5]) {
+    assert.equal(frame(n, 100), 'grail100');
+    assert.equal(frame(n, 119, 20), 'grail100');
+    assert.equal(frame(n, 120, 20), 'gilded');
+  }
+  assert.equal(frame(1, 60, 0, true), 'grand_100');
+  assert.equal(frame(5, 100, 0, true), 'grand_100');
+  assert.equal(frame(5, 119, 0, true), 'grand_100');
+  assert.equal(frame(3, 120, 20, true), 'grand_120');
 });

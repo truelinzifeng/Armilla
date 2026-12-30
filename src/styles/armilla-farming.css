@@ -1,0 +1,170 @@
+/* ============================================================================
+ * Armilla 穹仪 · 周回刷取局部补充样式（配合 armilla-layout.css & armilla-theme-layer.css）
+ * 仅补充 React 实装特有元素（真实 FGO 头像/苹果图渲染、确认弹窗细项、柱子战红晶警示等）
+ * ============================================================================ */
+
+/* 1:1 头像图容器内部铺满，圆角裁剪图片的同时保留顶部外溢角标（如 助战 / 下一位） */
+.pure-face__img-wrap,
+.confirm-face__img-wrap,
+.q-avatar__img-wrap,
+.confirm-bench-mini__img-wrap {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pure-face__img,
+.confirm-face__img,
+.q-avatar__img,
+.confirm-bench-mini__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.pure-face__fallback,
+.confirm-face__fallback,
+.q-avatar__fallback {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.pure-face__fallback-name,
+.confirm-face__fallback-name,
+.q-avatar__fallback-name {
+  font-size: 9.5px;
+  line-height: 1.15;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 备选换上场拖拽态 */
+.q-avatar--dragging {
+  opacity: 0.78;
+  box-shadow: 0 8px 20px rgba(17, 20, 34, 0.22);
+  cursor: grabbing;
+}
+
+.q-avatar__skipped {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(17, 20, 34, 0.76);
+  color: #ffffff;
+  font-size: 8.5px;
+  line-height: 13px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+/* 真实 FGO 苹果图渲染（无需彩色文字底圆） */
+.apple-img-wrap {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apple-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
+}
+
+.apple-opt__check {
+  margin-left: auto;
+  color: var(--gem-sapphire);
+  flex: none;
+}
+
+/* 柱子战 5★ 变还红晶警示芯片 */
+.chip.armilla-chip--danger.active {
+  background: var(--slot-ruby-bg);
+  border-color: var(--slot-ruby-border);
+  color: var(--slot-ruby-ink);
+  box-shadow: inset 0 1px 0 #ffffff, inset 0 -1.5px 0 rgba(204, 30, 58, 0.24);
+}
+
+/* 方案速选弹窗空状态 */
+.scheme-palette-empty {
+  grid-column: 1 / -1;
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.scheme-palette-item__meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex: none;
+  white-space: nowrap;
+}
+
+.scheme-palette-item.active .scheme-palette-item__meta {
+  color: rgba(255, 255, 255, 0.74);
+}
+
+/* 周回主页面确保填满工作区高度且不出现多余滚动条 */
+[data-armilla-scope="farming"] {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 备选换上场在未开启换人时柔和弱化但保持对称平衡 */
+.bench-card--idle {
+  opacity: 0.72;
+}
+
+/* 确认弹窗柱子战摘要行 */
+.confirm-finale-rows {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.confirm-finale-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.confirm-finale-row strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  text-align: right;
+}

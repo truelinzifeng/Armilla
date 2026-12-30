@@ -68,13 +68,7 @@ export default {
     general: '일반',
     taskSettings: '작업 설정',
     taskSettingsEmpty: '표시할 수 있는 설정 항목이 없습니다',
-    language: '언어',
-    languageSystem: '시스템',
-    theme: '테마',
-    themeLight: '라이트',
-    themeDark: '다크',
     accentColor: '강조 색상',
-    themeSystem: '시스템 설정',
     showOptionPreview: '옵션 미리보기 표시',
     showOptionPreviewHint: '작업 목록에 옵션의 빠른 미리보기를 표시합니다',
     openLogDir: '로그 폴더 열기',
@@ -160,7 +154,7 @@ export default {
       inputLabel: '대상 시간',
     },
     launch: {
-      label: '▶️ 사용자 지정 프로그램',
+      label: '사용자 지정 프로그램',
       optionLabel: '프로그램 설정',
       programLabel: '프로그램 경로',
       programPlaceholder: '프로그램 경로를 입력하거나 오른쪽 찾아보기를 클릭...',
@@ -328,7 +322,7 @@ export default {
   },
 
   action: {
-    preAction: '▶️ 전처리 프로그램',
+    preAction: '전처리 프로그램',
     program: '프로그램 경로',
     programPlaceholder: '프로그램 경로를 입력하거나 찾아보기...',
     args: '추가 인수',

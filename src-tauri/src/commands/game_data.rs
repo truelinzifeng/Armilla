@@ -22,6 +22,7 @@ static ATOMIC_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 const ATLAS_API_BASE: &str = "https://api.atlasacademy.io";
 const ATLAS_STATIC_PREFIX: &str = "https://static.atlasacademy.io/";
 const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+const CATALOG_SCHEMA_VERSION: u32 = 2;
 const MIN_VALID_SERVANTS: usize = 100;
 const MIN_VALID_EQUIPS: usize = 500;
 const MIN_VALID_MYSTIC_CODES: usize = 10;
@@ -38,6 +39,8 @@ pub struct BattleCatalogItem {
     pub class_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rarity: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aliases: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -343,6 +346,7 @@ fn parse_atlas_basic_list(
                 collection_no,
                 class_name,
                 rarity,
+                background: None,
                 aliases: None,
                 face_url,
                 source: Some("atlas_online".to_string()),
@@ -398,6 +402,7 @@ fn parse_atlas_mystic_codes(
                 collection_no: None,
                 class_name: None,
                 rarity: None,
+                background: None,
                 aliases: None,
                 face_url,
                 source: Some("atlas_online".to_string()),
@@ -448,6 +453,12 @@ fn parse_atlas_items(raw: &serde_json::Value, is_jp: bool) -> HashMap<String, Ba
                 collection_no: None,
                 class_name: None,
                 rarity: None,
+                background: item
+                    .get("background")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
                 aliases: None,
                 face_url: icon_url,
                 source: Some("atlas_online".to_string()),
@@ -554,7 +565,7 @@ pub fn refresh_game_data_impl(
 
     if !force {
         if let Some(ref c) = existing {
-            if c.hash == remote_hash {
+            if c.hash == remote_hash && c.schema_version >= CATALOG_SCHEMA_VERSION {
                 return Ok(GameDataRefreshResult {
                     status: "up_to_date".to_string(),
                     region: reg.to_string(),
@@ -597,9 +608,16 @@ pub fn refresh_game_data_impl(
         Ok(m) => m,
         Err(e) => return Ok(fallback_result(e)),
     };
-    let items = fetch_json_url(&client, &item_url)
+    let mut items = fetch_json_url(&client, &item_url)
         .map(|v| parse_atlas_items(&v, is_jp))
         .unwrap_or_default();
+    // Keep the previous item data on partial downloads. Retry even if the Atlas hash is unchanged.
+    let has_background = items.values().any(|item| item.background.is_some());
+    if !has_background {
+        if let Some(old) = existing.filter(|c| !c.items.is_empty()) {
+            items = old.items;
+        }
+    }
 
     let updated_at = now_unix_secs();
     let counts = GameDataCounts {
@@ -610,7 +628,7 @@ pub fn refresh_game_data_impl(
     };
 
     let snapshot = CachedOnlineRegionCatalog {
-        schema_version: 1,
+        schema_version: if has_background { CATALOG_SCHEMA_VERSION } else { 1 },
         region: reg.to_string(),
         hash: remote_hash.to_string(),
         updated_at,
@@ -753,6 +771,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                         collection_no,
                         class_name,
                         rarity,
+                        background: None,
                         aliases: None,
                         face_url: None,
                         source: Some("local_bundled".to_string()),
@@ -799,6 +818,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                         collection_no,
                         class_name: None,
                         rarity,
+                        background: None,
                         aliases: None,
                         face_url: None,
                         source: Some("local_bundled".to_string()),
@@ -840,6 +860,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                         collection_no: None,
                         class_name: None,
                         rarity: None,
+                        background: None,
                         aliases: None,
                         face_url: None,
                         source: Some("local_bundled".to_string()),
@@ -919,6 +940,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                             collection_no,
                             class_name,
                             rarity,
+                            background: None,
                             aliases,
                             face_url: None,
                             source: Some("local_bundled".to_string()),
@@ -937,6 +959,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                 collection_no: None,
                 class_name: None,
                 rarity: None,
+                background: None,
                 aliases: None,
                 face_url: None,
                 source: Some("local_bundled".to_string()),
@@ -949,6 +972,7 @@ pub fn get_battle_catalog_for_region(region: Option<&str>) -> Result<BattleDispl
                 collection_no: None,
                 class_name: None,
                 rarity: None,
+                background: None,
                 aliases: None,
                 face_url: None,
                 source: Some("local_bundled".to_string()),
@@ -1377,6 +1401,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn item_background_round_trips_and_old_catalog_items_still_load() {
+        let raw = serde_json::json!([
+            {"id": 1, "name": "A", "background": "gold"},
+            {"id": 2, "name": "B", "background": "zero"},
+            {"id": 3, "name": "C", "background": 1},
+            {"id": 4, "name": "D"}
+        ]);
+        let items = parse_atlas_items(&raw, false);
+        let wire = serde_json::to_value(&items).unwrap();
+        assert_eq!(wire["1"]["background"], "gold");
+        assert_eq!(wire["2"]["background"], "zero");
+        assert!(wire["3"].get("background").is_none());
+        assert!(wire["4"].get("background").is_none());
+        let old: BattleCatalogItem = serde_json::from_str(r#"{"name":"legacy"}"#).unwrap();
+        assert!(old.background.is_none());
+    }
+
+    #[test]
     fn normalizes_region_strictly() {
         assert_eq!(normalize_region(None), "CN");
         assert_eq!(normalize_region(Some("CN")), "CN");
@@ -1429,6 +1471,7 @@ mod tests {
                     collection_no: Some(i),
                     class_name: Some("saber".to_string()),
                     rarity: Some(5),
+                    background: None,
                     aliases: None,
                     face_url: Some(format!("https://static.atlasacademy.io/CN/Faces/f_{i}0.png")),
                     source: Some("atlas_online".to_string()),
@@ -1445,6 +1488,7 @@ mod tests {
                     collection_no: Some(i),
                     class_name: None,
                     rarity: Some(5),
+                    background: None,
                     aliases: None,
                     face_url: Some(format!("https://static.atlasacademy.io/CN/Faces/f_{i}0.png")),
                     source: Some("atlas_online".to_string()),

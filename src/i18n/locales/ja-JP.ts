@@ -69,13 +69,7 @@ export default {
     general: '一般',
     taskSettings: 'タスク設定',
     taskSettingsEmpty: '表示できる設定項目がありません',
-    language: '言語',
-    languageSystem: 'システム',
-    theme: 'テーマ',
-    themeLight: 'ライト',
-    themeDark: 'ダーク',
     accentColor: 'アクセントカラー',
-    themeSystem: 'システムに従う',
     showOptionPreview: 'オプションプレビューを表示',
     showOptionPreviewHint: 'タスクリストにオプションのクイックプレビューを表示します',
     openLogDir: 'ログフォルダを開く',
@@ -164,7 +158,7 @@ export default {
       inputLabel: '目標時刻',
     },
     launch: {
-      label: '▶️ カスタムプログラム',
+      label: 'カスタムプログラム',
       optionLabel: 'プログラム設定',
       programLabel: 'プログラムパス',
       programPlaceholder: 'プログラムパスを入力するか右側の参照をクリック...',
@@ -336,7 +330,7 @@ export default {
   },
 
   action: {
-    preAction: '▶️ 前処理プログラム',
+    preAction: '前処理プログラム',
     program: 'プログラムパス',
     programPlaceholder: 'プログラムパスを入力または参照...',
     args: '追加引数',

@@ -59,9 +59,9 @@ $skippedAlreadyUpToDate = $false
 
 try {
   # 同版本跳过（兼容 Syncthing 并发同步）
-  $exePath = Join-Path $AppDir 'Asterloop.exe'
-  if (Test-Path $exePath) {
-    $curSha = (Get-FileHash -Algorithm SHA256 -Path $exePath).Hash.ToLowerInvariant()
+  $exePath = Join-Path $AppDir 'Armilla.exe'
+  if (Test-Path -LiteralPath $exePath -PathType Leaf) {
+    $curSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
     if ($curSha -eq $ExpectedExeSha.ToLowerInvariant()) {
       $skippedAlreadyUpToDate = $true
     }
@@ -74,8 +74,8 @@ try {
 
     $topItems = @(Get-ChildItem -Path $extractDir -Force)
     $payloadRoot = if ($topItems.Count -eq 1 -and $topItems[0].PSIsContainer) { $topItems[0].FullName } else { $extractDir }
-    if (-not (Test-Path (Join-Path $payloadRoot 'Asterloop.exe'))) {
-      throw '解压后的更新包缺少 Asterloop.exe'
+    if (-not (Test-Path -LiteralPath (Join-Path $payloadRoot 'Armilla.exe') -PathType Leaf)) {
+      throw '解压后的更新包缺少 Armilla.exe'
     }
 
     # 备份旧运行文件至同步区外（严格保留 config/debug/logs/cache/history/.st*）
@@ -92,9 +92,9 @@ try {
       $applied += $item.Name
     }
 
-    $newSha = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $AppDir 'Asterloop.exe')).Hash.ToLowerInvariant()
+    $newSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLowerInvariant()
     if ($newSha -ne $ExpectedExeSha.ToLowerInvariant()) {
-      throw '替换后 Asterloop.exe 哈希校验不匹配'
+      throw '替换后 Armilla.exe 哈希校验不匹配'
     }
 
     # ====== 安装成功提交边界：此后任何写记录/清理/重启异常绝不允许删除已验证的新版 ======
@@ -148,17 +148,20 @@ if ($installCommitted) {
   try { Remove-Item -Path $rollbackDir -Recurse -Force -ErrorAction SilentlyContinue } catch {}
 
   try {
-    Write-Result 'applied' "已成功更新至星回 $TargetVersion"
+    Write-Result 'applied' "已成功更新至 Armilla 穹仪 $TargetVersion"
   } catch {}
 
   if ($Relaunch -eq 1) {
-    $launchPath = if ($RelaunchExe) { $RelaunchExe } else { Join-Path $AppDir 'Asterloop.exe' }
+    $launchPath = if ($RelaunchExe) { $RelaunchExe } else { $exePath }
     try {
+      if (-not (Test-Path -LiteralPath $launchPath -PathType Leaf)) {
+        throw "找不到启动文件 $launchPath"
+      }
       Start-Process -FilePath $launchPath -WorkingDirectory $AppDir
     } catch {
       $relaunchErr = $_.Exception.Message
       try {
-        Write-Result 'applied_relaunch_failed' "已成功更新至星回 $TargetVersion，但自动重启失败（$relaunchErr），请手动启动 Asterloop.exe"
+        Write-Result 'applied_relaunch_failed' "已成功更新至 Armilla 穹仪 $TargetVersion，但自动重启失败（$relaunchErr），请手动启动 Armilla.exe"
       } catch {}
     }
   }

@@ -35,7 +35,7 @@ export function TitleBar() {
   // 异步加载图标（Tauri 环境下需要转换为 data URL）
   useEffect(() => {
     if (personalMode) {
-      setIconUrl('/asterloop-icon.png');
+      setIconUrl('/armilla-icon.png');
       return;
     }
     if (!projectInterface?.icon) {
@@ -107,8 +107,8 @@ export function TitleBar() {
 
   // 计算窗口标题
   const getWindowTitle = () => {
-    if (personalMode) return '星回 Asterloop';
-    if (!projectInterface) return '星回 Asterloop';
+    if (personalMode) return 'Armilla 穹仪';
+    if (!projectInterface) return 'Armilla 穹仪';
 
     // 优先使用 title 字段（支持国际化），否则使用 name + version
     if (projectInterface.title) {

@@ -126,7 +126,7 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
   const sellStarted = hasTrailStage(inc, '变还开始', '变还种火');
   const sellFinished = hasSucceededTrailStage(inc, '变还完成', '变还种火');
 
-  // 3. 明确确认：满仓后在返回主界面阶段失败（且确认尚未开始出售种火）
+  // 3. 明确确认：满仓后在返回主界面阶段失败（且确认尚未开始变还种火）
   if (
     inc.errorCode === 'FINALE_RETURN_HOME_FAILED' ||
     (inc.taskMode === 'finale' &&
@@ -140,7 +140,7 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
     return {
       tone: 'error',
       title: '满仓整理已停止',
-      happened: '未能返回游戏主界面，本次尚未开始出售种火。',
+      happened: '未能返回游戏主界面，本次尚未开始变还种火。',
       nextStep: '请查看游戏是否有弹窗遮挡。确认当前画面和仓库状态后，再手动启动。',
       taskLabel,
       progressLabel,
@@ -149,7 +149,7 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
     };
   }
 
-  // 4. 明确确认：满仓出售阶段失败
+  // 4. 明确确认：满仓变还阶段失败
   if (
     inc.errorCode === 'FINALE_SELL_FAILED' ||
     (inc.taskMode === 'finale' && sellStarted && !sellFinished && (stage === '变还开始' || stage === '变还种火'))
@@ -157,8 +157,8 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
     return {
       tone: 'error',
       title: '满仓整理未完成',
-      happened: '已进入整理流程，但未能确认完成本次种火出售。',
-      nextStep: '请查看游戏当前画面和仓库状态，确认是否已出售后再手动启动。',
+      happened: '已进入整理流程，但未能确认完成本次种火变还。',
+      nextStep: '请查看游戏当前画面和仓库状态，确认是否已变还后再手动启动。',
       taskLabel,
       progressLabel,
       timeLabel,
@@ -166,7 +166,7 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
     };
   }
 
-  // 5. 明确确认：满仓出售已完成，但未能返回原关卡助战页
+  // 5. 明确确认：满仓变还已完成，但未能返回原关卡助战页
   if (
     inc.errorCode === 'FINALE_RETURN_QUEST_FAILED' ||
     (inc.taskMode === 'finale' && sellFinished && (stage === '回关' || stage === '返回目标关卡' || stage === '助战确认'))
@@ -189,7 +189,7 @@ export function buildFaultFirstScreenCopy(inc: BugIncident): FaultFirstScreenCop
       tone: 'error',
       title: '从者仓库仍然已满',
       happened: '整理后再次进本时仓库依然已满，本次任务已安全停止。',
-      nextStep: '请检查仓库剩余空间与可出售种火星级，腾出栏位后再手动启动。',
+      nextStep: '请检查仓库剩余空间与可变还种火星级，腾出栏位后再手动启动。',
       taskLabel,
       progressLabel,
       timeLabel,

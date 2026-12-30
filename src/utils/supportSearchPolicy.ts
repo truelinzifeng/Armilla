@@ -14,6 +14,24 @@ import zhCN from '@/i18n/locales/zh-CN';
 
 import type { OptionValue, ProjectInterface, SelectedTask } from '@/types/interface';
 
+import {
+  EXPBALL_GUARDS, sanitizeExpballValues, validateExpballWire,
+} from '@/services/expballService';
+import {
+  disableOneKeyCollection, SERVANT_UP_OPT, validateServantUpTarget,
+} from '@/services/servantUpService';
+
+// Toolbar passes the same sanitized task through generation and final validation.
+// Keep the PI out of persisted options and avoid sharing a global "current" whitelist.
+const taskInterfaces = new WeakMap<SelectedTask, ProjectInterface>();
+const noOneKey = { one_key3: false, one_key4: false, one_key5: false };
+const boxTasks = new Set(['整理礼物盒', '强化从者']);
+
+function usesBattleScheme(task: SelectedTask) {
+  const use = task.optionValues?.['原生自动战斗使用Chaldea队伍'];
+  return TEAPOT_RETAINED_TASKS.has(task.taskName) && use?.type === 'switch' && use.value;
+}
+
 const ALLOWED_PERSONAL_APPLES = new Set(['none', 'gold', 'silver', 'copper', 'blue']);
 
 /** 茶壶选项键名 */
@@ -76,7 +94,7 @@ export const PERSONAL_FORBIDDEN_SELECT_CASES: Record<string, ReadonlySet<string>
 const INTERLUDE_STRENGTHEN_TASKS = new Set(['自动幕间副本', '挑战强化本']);
 
 export interface PersonalModeFinalePolicy {
-  /** 用户是否已在本界面明确确认过 5★ 种火出售授权（首次读取旧配置绝不自动继承） */
+  /** 用户是否已在本界面明确确认过 5★ 种火变还授权（首次读取旧配置绝不自动继承） */
   finaleSell5Confirmed?: boolean;
   /** 副本顺序是否已显式确认（绝不静默沿用上游默认第六关） */
   finaleQuestOrderConfirmed?: boolean;
@@ -170,10 +188,10 @@ export function sanitizeTaskForPersonalMode(
     }
   }
 
-  // 4. 终章（柱子战）满仓出售种火安全约束：
+  // 4. 终章（柱子战）满仓变还种火安全约束：
   //    - 禁止触发自动强化（enhance / enhance_then_sell 收敛为 off）；
-  //    - 关闭自动出售时显式清空 3★/4★/5★ 开关，防止误沿用先前配置；
-  //    - 开启出售时允许用户明确确认过的 3★/4★/5★ 任意组合，未确认过的旧配置 sell5=true 绝不自动继承。
+  //    - 关闭自动变还时显式清空 3★/4★/5★ 开关，防止误沿用先前配置；
+  //    - 开启变还时允许用户明确确认过的 3★/4★/5★ 任意组合，未确认过的旧配置 sell5=true 绝不自动继承。
   if (task.taskName === '终章') {
     const invVal = next['终章-背包满处理'];
     const invCase = invVal?.type === 'select' ? invVal.caseName : 'off';
@@ -200,7 +218,26 @@ export function sanitizeTaskForPersonalMode(
     }
   }
 
-  return changed ? { ...task, optionValues: next } : task;
+  if (usesBattleScheme(task)) {
+    next['原生自动战斗处理编队限制'] = { type: 'switch', value: false };
+    next['原生自动战斗-启用方案助战方式'] = { type: 'select', caseName: '使用Chaldea配置' };
+    next['原生自动战斗高级策略'] = { type: 'select', caseName: 'editor' };
+    changed = true;
+  }
+  if (boxTasks.has(task.taskName)) {
+    Object.assign(next, disableOneKeyCollection());
+    if (task.taskName === '强化从者') {
+      next[SERVANT_UP_OPT.BONUS] = { type: 'switch', value: false };
+    }
+    changed = true;
+  }
+  const result = task.taskName === '搓丸子'
+    ? { ...task, optionValues: sanitizeExpballValues(next) }
+    : changed ? { ...task, optionValues: next } : task;
+  if (projectInterface && (task.taskName === '搓丸子' || task.taskName === '强化从者')) {
+    taskInterfaces.set(result, projectInterface);
+  }
+  return result;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -231,7 +268,7 @@ export interface SchemeBondRotationLike {
 
 export interface UnifiedBondPolicyState {
   tenPlusAction: UnifiedBondTenPlusAction;
-  /** 可选指定等级筛选（10–15）；空数组表示 10–15 全匹配。只限制额外动作，不限制 10–15 留图 */
+  /** 兼容旧数据结构，10+ 不再按等级筛选 */
   tenPlusLevels: number[];
   /** 10+ 策略的号位（喂梦火/停止用 1–6，换人用 1–6） */
   tenPlusSlots: number[];
@@ -435,20 +472,7 @@ export function resolveUnifiedBondPolicy(
     nineAction = 'stop';
   }
 
-  let tenPlusLevels = parseIntListFromInput(
-    vals,
-    BOND_TEN_PLUS_LEVELS_OPT_KEY,
-    'ten_plus_levels',
-    10,
-    15,
-  );
-  if (tenPlusLevels.length === 0 && tenPlusAction === 'rotate' && !hasExplicitTen) {
-    if (rotMode === 'custom' && !rotCustomMax) {
-      tenPlusLevels = Array.from(rotCustomLevels).filter((lv) => lv >= 10).sort((a, b) => a - b);
-    } else if (rotMode === 'inherit' && schemeRot?.enabled) {
-      tenPlusLevels = schemeRot.replaceLevels.filter((lv) => lv >= 10).sort((a, b) => a - b);
-    }
-  }
+  const tenPlusLevels: number[] = [];
 
   // Old plans may list six slots although the previous client only authorized the back row.
   const authorized = (key: string, slot: number) =>
@@ -563,6 +587,47 @@ export function applyPersonalModePipelineGuards(
     }
   }
 
+  const patchAttach = (name: string, patch: Record<string, unknown>) => {
+    guardPatch[name] = { attach: { ...collectMergedAttach(existingLayers, name), ...patch } };
+  };
+  if (task && boxTasks.has(task.taskName)) {
+    const refill = task.taskName === '强化从者';
+    patchAttach('执行整理礼物盒', {
+      ...noOneKey,
+      ...(refill ? { lottery: false, sell3: false, sell4: false, sell5: false } : {}),
+    });
+    if (refill || existingLayers.some((layer) => '执行强化从者' in layer)) {
+      patchAttach('执行强化从者', { ...noOneKey, exp_bonus: false, use_current_servant: false });
+    }
+  }
+  if (task?.taskName === '搓丸子') {
+    // Drop obsolete feed parameters even in layered overrides. The agent defaults them when disabled.
+    for (const layer of existingLayers) {
+      const node = layer['执行搓丸子'];
+      if (isPlainObject(node) && isPlainObject(node.attach)) {
+        delete node.attach.level_servant_id;
+        delete node.attach.target_level;
+      }
+    }
+    patchAttach('执行搓丸子', EXPBALL_GUARDS);
+  }
+  if (task && usesBattleScheme(task)) {
+    patchAttach('进本-编队限制配置', {
+      managed_formation_restrictions: true,
+      auto_handle_restrictions: false,
+    });
+    patchAttach('原生自动战斗-高级策略配置', { native_battle_strategy_source: 'editor' });
+    // Keep event-specific branches, replacing only the upstream first/custom support routes.
+    for (const layer of existingLayers) {
+      const entry = layer['进本流程'];
+      if (isPlainObject(entry) && Array.isArray(entry.next)) {
+        entry.next = entry.next.map((step) =>
+          step === '进本-选择助战' || step === '助战action' ? 'Chaldea助战action' : step,
+        );
+      }
+    }
+  }
+
   // 普通重复刷取与柱子战（终章）共用同一份统一羁绊策略下发，深合并保留所有已有 attach 字段
   if (task && (task.taskName === '芥雏子学姐连续代打' || task.taskName === '终章')) {
     const policy = resolveUnifiedBondPolicy(task.optionValues, schemeRot);
@@ -578,18 +643,14 @@ export function applyPersonalModePipelineGuards(
     const needsRotation = rotTenOn || rotNineOn;
     // 旧版号位开关仅保留主规则。另一条规则始终使用自己的显式号位。
     const rotSlotSet = new Set(rotTenOn ? policy.tenPlusSlots : policy.nineSlots);
-    const rotLevels = Array.from(
-      new Set<number>([
-        ...(rotNineOn ? [9] : []),
-        ...(rotTenOn ? policy.tenPlusLevels : []),
-      ]),
-    ).sort((a, b) => a - b);
+    const rotLevels = rotNineOn ? [9] : [];
 
     const repeatAttach: Record<string, unknown> = {
       ...prevRepeatAttach,
       bond_ten_plus_action: policy.hasLegacyConflict ? 'none' : policy.tenPlusAction,
       bond_ten_plus_levels: policy.tenPlusLevels,
-      bond_ten_plus_explicit: !!task.optionValues?.[BOND_TEN_PLUS_ACTION_OPT_KEY],
+      // Without this marker the Python adapter restores the scheme's old level filter.
+      bond_ten_plus_explicit: true,
       bond_ten_plus_slots: policy.tenPlusSlots,
       bond_nine_action: policy.hasLegacyConflict ? 'off' : policy.nineAction,
       bond_nine_slots: policy.nineSlots,
@@ -609,7 +670,7 @@ export function applyPersonalModePipelineGuards(
     } else {
       repeatAttach.bond_rotation_mode = 'custom';
       repeatAttach.bond_rotation_source = 'manual';
-      repeatAttach.bond_rotation_max = rotTenOn && policy.tenPlusLevels.length === 0;
+      repeatAttach.bond_rotation_max = rotTenOn;
       repeatAttach.bond_rotation_nine = rotNineOn;
       repeatAttach.bond_rotation_levels = rotLevels;
       repeatAttach.bond_rotation_slot_1 = rotSlotSet.has(1);
@@ -687,6 +748,7 @@ export function validatePersonalModeTaskSafety(
   pipelineOverrideRaw: string,
   finalePolicy?: PersonalModeFinalePolicy,
   schemeRot?: SchemeBondRotationLike | null,
+  projectInterface = taskInterfaces.get(task),
 ): PersonalModeSafetyResult {
   let parsed: unknown;
   try {
@@ -784,8 +846,27 @@ export function validatePersonalModeTaskSafety(
     const repeatAttach = isPlainObject(mergedNodes['原生自动战斗_多次入口']?.attach)
       ? (mergedNodes['原生自动战斗_多次入口'].attach as Record<string, unknown>)
       : {};
-    if (schemeRot && (repeatAttach.bond_ten_plus_action !== policy.tenPlusAction ||
-        repeatAttach.bond_nine_action !== policy.nineAction)) {
+    if (usesBattleScheme(task)) {
+      const restrictions = mergedNodes['进本-编队限制配置']?.attach;
+      const strategy = mergedNodes['原生自动战斗-高级策略配置']?.attach;
+      const route = mergedNodes['进本流程']?.next;
+      const supportUnsafe = ['Chaldea助战action', '助战action'].some((key) => {
+        const attach = mergedNodes[key]?.attach;
+        return !isPlainObject(attach) || attach.fallback_after_refresh !== false;
+      });
+      if (supportUnsafe || mergedNodes['进本-助战兜底跳过编队']?.enabled !== false ||
+          !isPlainObject(restrictions) || restrictions.auto_handle_restrictions !== false ||
+          !isPlainObject(strategy) || strategy.native_battle_strategy_source !== 'editor' ||
+          (Array.isArray(route) && route.some(step => step === '进本-选择助战' || step === '助战action'))) {
+        return { safe: false, reason: '周回助战或战斗策略与选定方案不一致。' };
+      }
+    }
+    if (repeatAttach.bond_ten_plus_explicit !== true ||
+        JSON.stringify(repeatAttach.bond_ten_plus_levels) !== '[]') {
+      return { safe: false, reason: '10 级及以上羁绊不再按等级筛选。' };
+    }
+    if (repeatAttach.bond_ten_plus_action !== policy.tenPlusAction ||
+        repeatAttach.bond_nine_action !== policy.nineAction) {
       return { safe: false, reason: '本地方案与羁绊指令不一致，请重新确认。' };
     }
     if (policy.tenPlusAction === 'rotate' || policy.nineAction === 'rotate') {
@@ -815,10 +896,10 @@ export function validatePersonalModeTaskSafety(
     }
   }
 
-  // 4. 终章（柱子战）满仓出售种火安全边界校验：
+  // 4. 终章（柱子战）满仓变还种火安全边界校验：
   //    - 禁止触发自动强化（enhance / enhance_then_sell）及连带抽奖/领取礼物盒；
   //    - 允许用户明确选择的 3★/4★/5★ 种火任意非空组合；未确认过的 5★ 授权直接阻断；
-  //    - 开启出售时必须至少勾选一个星级且存在明确返回地点目标；
+  //    - 开启变还时必须至少勾选一个星级且存在明确返回地点目标；
   //    - 从主界面/地图启动时亦必须存在明确目标地点。
   if (task.taskName === '终章') {
     const recoverNode = mergedNodes['终章-仓满整理'];
@@ -852,19 +933,19 @@ export function validatePersonalModeTaskSafety(
       ) {
         return {
           safe: false,
-          reason: '柱子战满仓出售禁止连带抽奖或领取礼物盒，已阻止启动。',
+          reason: '柱子战满仓变还禁止连带抽奖或领取礼物盒，已阻止启动。',
         };
       }
       if (boxAttach.sell5 === true && finalePolicy && !finalePolicy.finaleSell5Confirmed) {
         return {
           safe: false,
-          reason: '检测到尚未在本界面确认的 5★ 种火出售授权，请重新勾选确认后再启动。',
+          reason: '检测到尚未在本界面确认的 5★ 种火变还授权，请重新勾选确认后再启动。',
         };
       }
       if (boxAttach.sell3 !== true && boxAttach.sell4 !== true && boxAttach.sell5 !== true) {
         return {
           safe: false,
-          reason: '已开启「满仓时出售种火」，请至少勾选 3★、4★ 或 5★ 种火后再启动。',
+          reason: '已开启「满仓变还种火」，请至少勾选 3★、4★ 或 5★ 种火后再启动。',
         };
       }
       const mapPointNode = mergedNodes['终章-地名中心'];
@@ -875,7 +956,7 @@ export function validatePersonalModeTaskSafety(
       if (!mapTarget) {
         return {
           safe: false,
-          reason: '已开启「满仓时出售种火」，但尚未设置满仓返回地点，已阻止启动。',
+          reason: '已开启「满仓变还种火」，但尚未设置满仓返回地点，已阻止启动。',
         };
       }
     } else if (finalePolicy?.finaleStartLocation === 'map_or_home') {
@@ -893,34 +974,50 @@ export function validatePersonalModeTaskSafety(
     }
   }
 
-  // 4. 搓丸子自动喂从者 / 从者选择测试安全校验：目标从者与等级非法时明确阻断，绝不误喂其他从者
+  const attachOf = (key: string) => {
+    const value = mergedNodes[key]?.attach;
+    return isPlainObject(value) ? value : {};
+  };
+  if (boxTasks.has(task.taskName)) {
+    const box = attachOf('执行整理礼物盒');
+    const up = attachOf('执行强化从者');
+    const refill = task.taskName === '强化从者';
+    if (
+      Object.keys(noOneKey).some((key) => box[key] !== false || ((refill || key in up) && up[key] !== false))
+    ) {
+      return { safe: false, reason: '礼物盒一键领取必须全部关闭，已阻止启动。' };
+    }
+    for (const [key, value] of Object.entries(box)) {
+      if (
+        /^(sell|burn|discard|dismantle)/i.test(key) &&
+        value !== false &&
+        (refill || !/^sell[345]$/.test(key) || value !== true)
+      ) {
+        return { safe: false, reason: '礼物盒仅允许在无限池中变还 3★、4★、5★ 种火。' };
+      }
+    }
+    if (refill) {
+      const reason = validateServantUpTarget(projectInterface, task.optionValues, up);
+      if (reason) return { safe: false, reason };
+    }
+  }
   if (task.taskName === '搓丸子') {
-    const expAttach = isPlainObject(mergedNodes['执行搓丸子']?.attach)
-      ? (mergedNodes['执行搓丸子'].attach as Record<string, unknown>)
-      : {};
-    const expMode = String(expAttach.mode ?? 'normal');
-    const levelupOn = expAttach.levelup === true;
-    if (levelupOn || expMode === 'test_servant') {
-      const svtId = String(expAttach.level_servant_id ?? '').trim();
-      if (!svtId || svtId === 'none' || !/^[1-9][0-9]*$/.test(svtId)) {
-        return {
-          safe: false,
-          reason:
-            expMode === 'test_servant'
-              ? '请先选择要测试定位的从者，再执行「仅测试从者选择」。'
-              : '已开启「自动喂从者」，但尚未选择有效目标从者；已阻止启动，不会改喂其他从者。',
-        };
-      }
-      if (levelupOn) {
-        const rawLv = expAttach.target_level;
-        const lvNum = typeof rawLv === 'number' ? rawLv : Number(String(rawLv ?? '').trim());
-        if (!Number.isInteger(lvNum) || lvNum < 1 || lvNum > 120) {
-          return {
-            safe: false,
-            reason: '「自动喂从者」的目标等级无效，请输入 1 到 120 之间的整数后再启动。',
-          };
-        }
-      }
+    const reason = validateExpballWire(task.optionValues, attachOf('执行搓丸子'), projectInterface);
+    if (reason) return { safe: false, reason };
+  }
+  if (task.taskName === '免费友情10连' || task.taskName === '地狱的试炼') {
+    return { safe: false, reason: '个人工作台未开放此任务。' };
+  }
+  if (task.taskName === 'Chaldea 自动编队') {
+    const value = task.optionValues['Chaldea导入手动输入'];
+    const file = value?.type === 'input' ? value.values.chaldea_import_source : '';
+    if (
+      !file ||
+      !/^[^/\\:?*|"<>]+\.json$/i.test(file) ||
+      file.includes('..') ||
+      attachOf('执行自动编队').chaldea_import_source !== file
+    ) {
+      return { safe: false, reason: '请从本地方案列表重新选择编队。' };
     }
   }
 

@@ -5,6 +5,8 @@
  * 运行结束后整理成一条记录交给后端保存。WebUI 只读取和清空，不写入，避免多端重复记录。
  */
 
+import { parseLogisticsRunBriefing, type LogisticsRunBriefing } from './runBriefingParser';
+import { BATCH_TASKS, type BatchPage } from '@/utils/featureNavigation';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '@/utils/paths';
 import { apiDelete, apiGet } from '@/utils/backendApi';
@@ -44,6 +46,15 @@ export interface RunHistoryRecord {
 
 /** 某个实例的历史记录有更新时派发，detail 为 { instanceId } */
 export const RUN_HISTORY_UPDATED_EVENT = 'mxu-run-history-updated';
+
+export const LOGISTICS_BRIEFING_EVENT = 'mxu-logistics-briefing';
+
+export function briefingFromRunHistory(kind: BatchPage, record: RunHistoryRecord): LogisticsRunBriefing {
+  return parseLogisticsRunBriefing(
+    kind, record.logs.map(log => log.message), Date.parse(record.startedAt), Date.parse(record.endedAt),
+    record.result === 'succeeded' ? 'completed' : record.result === 'stopped' ? 'stopped' : 'error',
+  );
+}
 
 /** 请求运行日志面板切回运行日志，detail 为 { instanceId } */
 export const SHOW_RUN_LOGS_EVENT = 'mxu-show-run-logs';
@@ -161,7 +172,17 @@ function finishRun(instanceId: string, state: AppState) {
   const run = activeRuns.get(instanceId);
   if (!run) return;
   activeRuns.delete(instanceId);
-  void saveRecord(instanceId, buildRecord(instanceId, run, state, true));
+  const record = buildRecord(instanceId, run, state, true);
+  void saveRecord(instanceId, record);
+  // Resolve by selected task ID, not the localized label or a user-defined nickname.
+  if (record.tasks.length !== 1) return;
+  const selectedId = run.mapping[record.tasks[0].maaTaskId];
+  const task = state.instances.find(i => i.id === instanceId)?.selectedTasks.find(t => t.id === selectedId);
+  const kind = (Object.keys(BATCH_TASKS) as BatchPage[]).find(k => BATCH_TASKS[k] === task?.taskName);
+  if (kind) {
+    const detail = { instanceId, runId: record.id, briefing: briefingFromRunHistory(kind, record) };
+    window.dispatchEvent(new CustomEvent(LOGISTICS_BRIEFING_EVENT, { detail }));
+  }
 }
 
 /** 启动记录器（仅桌面端），在实例 isRunning 变化时开始/结束一次运行记录 */

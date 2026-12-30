@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { resolveThemeMode } from '@/themes';
 import {
   Info,
-  Sun,
-  Moon,
   Repeat,
   Gift,
   Sparkles,
@@ -51,8 +48,6 @@ export function TabBar({
   const {
     instances,
     activeInstanceId,
-    theme,
-    setTheme,
     setCurrentPage,
     projectInterface,
     resolveI18nText,
@@ -81,11 +76,6 @@ export function TabBar({
   );
   const activeInstance = instances.find((i) => i.id === activeInstanceId) ?? instances[0];
   const isAnyRunning = Boolean(activeInstance?.isRunning);
-
-  const toggleTheme = () => {
-    const currentMode = resolveThemeMode(theme);
-    setTheme(currentMode === 'light' ? 'dark' : 'light');
-  };
 
   const langKey = getInterfaceLangKey(language);
   // MaaFgo 单实例个人导航：上段固定四入口 + 中段可增减独立滚动区 + 下段「更多」+ 底部连接与工具
@@ -195,14 +185,14 @@ export function TabBar({
       {vertical && (
         <div className="mg-rail-brand" data-testid="rail-brand">
           <img
-            src="/asterloop-icon.svg"
-            alt="星回 Asterloop"
+            src="/armilla-icon.svg"
+            alt="Armilla 穹仪"
             className="w-7 h-7 rounded-[7px] shrink-0 shadow-sm"
           />
           <div className="min-w-0 leading-tight">
-            <div className="mg-rail-brand__title truncate">星回</div>
+            <div className="mg-rail-brand__title truncate">穹仪</div>
             <div className="text-[10.5px] font-medium tracking-wide text-white/55 truncate">
-              Asterloop
+              Armilla
             </div>
           </div>
         </div>
@@ -356,24 +346,6 @@ export function TabBar({
       )}
 
       <div data-skin-slot="tabs-tools" className="flex items-center gap-1 px-2">
-        <button
-          type="button"
-          data-testid="nav-theme-btn"
-          onClick={toggleTheme}
-          className="p-2 rounded-md hover:bg-bg-hover transition-colors cursor-pointer"
-          title={
-            resolveThemeMode(theme) === 'light'
-              ? t('settings.themeDark')
-              : t('settings.themeLight')
-          }
-        >
-          {resolveThemeMode(theme) === 'light' ? (
-            <Moon className="w-4 h-4 text-text-secondary" />
-          ) : (
-            <Sun className="w-4 h-4 text-text-secondary" />
-          )}
-        </button>
-
         <button
           type="button"
           data-testid="nav-settings-btn"

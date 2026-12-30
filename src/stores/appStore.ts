@@ -76,6 +76,8 @@ import {
   isTaskCompatible,
   sanitizeOptionValues,
 } from './helpers';
+import { disableKeepForHundredDraws, FP_CE_OPT } from '@/services/expballService';
+import { BOND_ROTATION_CANDIDATES_OPT_KEY, parseOrderedCandidateIdsFromValues } from '@/utils/supportSearchPolicy';
 import { captureRunLog } from '@/services/runHistoryService';
 import { cacheTaskEnabledForController } from '@/utils/taskControllerCache';
 import { TaskViewStateSync } from '@/utils/taskViewStateSync';
@@ -83,13 +85,18 @@ import { isPresetCompatible } from '@/utils/presetCompatibility';
 import {
   DEFAULT_FEATURE_PAGE,
   DEFAULT_INTERLUDE_MERGE_PREFS,
-  REMOVED_PERSONAL_TRAINING_TASK_NAMES,
+  isRunnablePersonalFeatureKey,
+  normalizeFeaturePageId,
+  seedMissingServantUpTask,
+  type BatchPage,
   consolidateInstancesToSingle,
   isSingleInstanceFeatureNav,
   isValidFeaturePageId,
 } from '@/utils/featureNavigation';
 import {
   INITIAL_FARMING_PROGRESS,
+  type FarmingProgressState,
+  stripSwappedCandidates,
   applyFarmingProgressCallback,
   attachFarmingProgressTaskId,
   beginFarmingProgressRun,
@@ -232,7 +239,75 @@ export type {
 // 任务折叠状态：本端视图与写回共享配置的值分开管理，见 TaskViewStateSync
 const taskViewSync = new TaskViewStateSync();
 
-export const useAppStore = create<AppState>()(
+interface PersonalAppState extends AppState {
+  // v1 schedule bindings and the old workspace can only consume legacy page IDs.
+  activeFeaturePage: NonNullable<MxuConfig['lastFeaturePage']>;
+  ensureServantUpTask: (instanceId: string) => void;
+  activeBatchPage: BatchPage | null;
+  setActiveBatchPage: (page: BatchPage) => void;
+}
+
+/** Wave 2 shell selector. The legacy route remains available for schedule/config compatibility. */
+export function selectArmillaPage(state: PersonalAppState) {
+  return state.activeBatchPage ? 'batch' : state.activeFeaturePage;
+}
+
+function batchAlias(page: BatchPage) {
+  // The legacy toolbar has no servant-up route. Give it a non-runnable scope so
+  // hotkeys can never start the lottery while the user is selecting a servant.
+  const aliases = { lottery: 'lottery', expball: 'fp_ce', servant_up: 'more' } as const;
+  return aliases[page];
+}
+
+// rotation.swapped is unique and cumulative within one run, including early callback replay.
+// Only edit the originating task. Never copy a temporary draft into the saved configuration.
+function updateFarmingProgress(
+  state: PersonalAppState,
+  next: FarmingProgressState,
+): Partial<PersonalAppState> {
+  const previous = state.farmingProgress;
+  if (next === previous) return state;
+  const update: Partial<PersonalAppState> = { farmingProgress: next };
+  const added = next.rotation?.swapped.slice(previous.rotation?.swapped.length ?? 0);
+  if (!added?.length || next.supplies?.bondPolicy?.rotationSource === 'inherit') return update;
+  const instanceId = next.instanceId ?? state.activeInstanceId;
+  const instance = state.instances.find((i) => i.id === instanceId);
+  if (!instance) return update;
+  const taskName =
+    next.supplies?.taskName ?? (state.farmingMode === 'finale' ? '终章' : '芥雏子学姐连续代打');
+  const mappedId = next.activeTaskId && state.maaTaskIdMapping[instance.id]?.[next.activeTaskId];
+  const task = instance.selectedTasks.find(
+    (t) => t.taskName === taskName && (!mappedId || t.id === mappedId),
+  );
+  if (!task) return update;
+  const values = task.optionValues;
+  const source = values['满羁绊自动换人'];
+  if (source?.type !== 'select' || source.caseName !== 'custom') return update;
+  const ids = parseOrderedCandidateIdsFromValues(values);
+  const remaining = stripSwappedCandidates(ids, added);
+  const legacy = ['换人候选1', '换人候选2', '换人候选3', '换人追加名单'];
+  const oldValues = { ...values };
+  delete oldValues[BOND_ROTATION_CANDIDATES_OPT_KEY];
+  if (
+    remaining.length === ids.length &&
+    !parseOrderedCandidateIdsFromValues(oldValues).some((id) => added.includes(id))
+  )
+    return update;
+  // The ordered list supersedes the legacy selectors and their extra-ID field.
+  const optionValues = { ...values };
+  for (const key of legacy) delete optionValues[key];
+  optionValues[BOND_ROTATION_CANDIDATES_OPT_KEY] = {
+    type: 'input',
+    values: { servant_ids: remaining.join(',') },
+  };
+  const selectedTasks = instance.selectedTasks.map((t) =>
+    t === task ? { ...t, optionValues } : t,
+  );
+  update.instances = state.instances.map((i) => (i === instance ? { ...i, selectedTasks } : i));
+  return update;
+}
+
+export const useAppStore = create<PersonalAppState>()(
   subscribeWithSelector((set, get) => ({
     // 启动流程完成前禁止落盘，避免空状态覆盖已有配置
     configPersistenceReady: false,
@@ -247,10 +322,10 @@ export const useAppStore = create<AppState>()(
     autoClearLogsOnLaunch: false,
     helpImproveSoftware: false,
     customAccents: [],
-    setTheme: (theme) => {
+    setTheme: (choice) => {
+      const theme = resolveThemeMode(choice);
       set({ theme });
-      const mode = resolveThemeMode(theme);
-      applyTheme(mode, get().accentColor);
+      applyTheme(theme, get().accentColor);
       if (!isTauri()) patchWebUIAppearance({ theme });
     },
     setAccentColor: (accent) => {
@@ -511,7 +586,7 @@ export const useAppStore = create<AppState>()(
         }
 
         // 如果删除的实例是"启动后自动执行"的目标实例，重置自动执行设置并记录被删名称
-        const autoStartUpdate: Partial<AppState> = {};
+        const autoStartUpdate: Partial<PersonalAppState> = {};
         if (state.autoStartInstanceId === id) {
           autoStartUpdate.autoStartInstanceId = undefined;
           autoStartUpdate.autoRunOnLaunch = false;
@@ -968,6 +1043,13 @@ export const useAppStore = create<AppState>()(
                 }
               }
 
+              if (
+                t.taskName === '搓丸子' &&
+                isSingleInstanceFeatureNav(pi) &&
+                (optionKey === FP_CE_OPT.FP_BATCH_SIZE || optionKey === FP_CE_OPT.KEEP_TARGETS_MODE)
+              ) {
+                return { ...t, optionValues: disableKeepForHundredDraws(newOptionValues) };
+              }
               return { ...t, optionValues: newOptionValues };
             }),
           };
@@ -1292,17 +1374,38 @@ export const useAppStore = create<AppState>()(
     presetInitialized: false,
     setPresetInitialized: (value) => set({ presetInitialized: value }),
     activeFeaturePage: DEFAULT_FEATURE_PAGE,
-    setActiveFeaturePage: (page) => set({ activeFeaturePage: page }),
+    activeBatchPage: null,
+    setActiveBatchPage: (page) =>
+      set({ activeBatchPage: page, activeFeaturePage: batchAlias(page) }),
+    setActiveFeaturePage: (page) =>
+      set((state) => {
+        const { subpage } = normalizeFeaturePageId(page, state.activeBatchPage ?? undefined);
+        return {
+          activeFeaturePage: page === 'batch' ? batchAlias(subpage ?? 'lottery') : page,
+          activeBatchPage: subpage,
+        };
+      }),
     runningFeaturePage: null,
     setRunningFeaturePage: (page) => set({ runningFeaturePage: page }),
     singleInstanceMigrated: false,
+    ensureServantUpTask: (instanceId) =>
+      set((state) => {
+        const pi = state.projectInterface;
+        if (!pi || !isSingleInstanceFeatureNav(pi)) return state;
+        const instance = state.instances.find((i) => i.id === instanceId);
+        if (!instance) return state;
+        const seeded = seedMissingServantUpTask(pi, instance);
+        if (seeded === instance) return state;
+        return { instances: state.instances.map((i) => (i === instance ? seeded : i)) };
+      }),
     initializeSingleInstanceForMaaFgo: async () => {
       const state = get();
       const pi = state.projectInterface;
       if (!pi || !isSingleInstanceFeatureNav(pi)) return;
       if (state.singleInstanceMigrated && state.instances.length >= 1) {
-        // 已迁移过且存在运行实例，仅确保 activeInstanceId 指向唯一运行实例，不改动个人配置
+        // 已迁移的用户只补齐缺少的强化任务，不重置已有任务或设备。
         const primary = state.instances[0];
+        state.ensureServantUpTask(primary.id);
         if (state.activeInstanceId !== primary.id) {
           set({ activeInstanceId: primary.id });
         }
@@ -1318,6 +1421,7 @@ export const useAppStore = create<AppState>()(
 
       const latestState = get();
       if (latestState.singleInstanceMigrated && latestState.instances.length >= 1) {
+        latestState.ensureServantUpTask(latestState.instances[0].id);
         return;
       }
 
@@ -1367,17 +1471,25 @@ export const useAppStore = create<AppState>()(
     setFarmingConfirmOpen: (open) => set({ farmingConfirmOpen: open }),
     farmingProgress: INITIAL_FARMING_PROGRESS,
     beginFarmingProgress: (targetCount, runId, supplies) =>
-      set({ farmingProgress: {...beginFarmingProgressRun(targetCount, runId),supplies} }),
+      set((state) => ({
+        farmingProgress: {
+          ...beginFarmingProgressRun(targetCount, runId),
+          instanceId: state.activeInstanceId ?? undefined,
+          supplies,
+        },
+      })),
     restoreFarmingProgress: (snapshot) => set({ farmingProgress: snapshot }),
     attachFarmingProgressTaskId: (maaTaskId) =>
-      set((state) => ({
-        farmingProgress: attachFarmingProgressTaskId(state.farmingProgress, maaTaskId),
-      })),
+      set((state) =>
+        updateFarmingProgress(state, attachFarmingProgressTaskId(state.farmingProgress, maaTaskId)),
+      ),
     applyFarmingCallback: (message, details) =>
-      set((state) => {
-        const next = applyFarmingProgressCallback(state.farmingProgress, message, details);
-        return next === state.farmingProgress ? state : { farmingProgress: next };
-      }),
+      set((state) =>
+        updateFarmingProgress(
+          state,
+          applyFarmingProgressCallback(state.farmingProgress, message, details),
+        ),
+      ),
     markFarmingProgressUnreliable: () =>
       set((state) => ({
         farmingProgress: markFarmingProgressUnreliable(state.farmingProgress),
@@ -1385,7 +1497,7 @@ export const useAppStore = create<AppState>()(
     pinnedFeatureKeys: [],
     pinFeatureToRail: (featureKey) =>
       set((state) => {
-        if (REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(featureKey)) return state;
+        if (!isRunnablePersonalFeatureKey(featureKey)) return state;
         if (state.pinnedFeatureKeys.includes(featureKey)) return state;
         return { pinnedFeatureKeys: [...state.pinnedFeatureKeys, featureKey] };
       }),
@@ -1405,7 +1517,7 @@ export const useAppStore = create<AppState>()(
     setActiveCustomFeatureKey: (featureKey) =>
       set((state) => ({
         activeCustomFeatureKey: featureKey,
-        ...(featureKey ? { activeFeaturePage: 'custom' as const } : {}),
+        ...(featureKey ? { activeFeaturePage: 'custom' as const, activeBatchPage: null } : {}),
         ...(featureKey === null && state.activeFeaturePage === 'custom'
           ? { activeFeaturePage: 'more' as const }
           : {}),
@@ -1668,7 +1780,7 @@ export const useAppStore = create<AppState>()(
       // 确定实际使用的外观设置
       const localAppearance = isWebUI ? loadWebUIAppearance() : null;
       const localLayout = isWebUI ? loadWebUILayout() : null;
-      const effectiveTheme = localAppearance?.theme ?? config.settings.theme;
+      const effectiveTheme = resolveThemeMode(localAppearance?.theme ?? config.settings.theme);
       const personal = isSingleInstanceFeatureNav(get().projectInterface);
       const effectiveAccentColor = personal ? 'deepsea' : localAppearance?.accentColor ?? configAccentColor;
       const effectiveLanguage = localAppearance?.language ?? config.settings.language;
@@ -1767,14 +1879,12 @@ export const useAppStore = create<AppState>()(
         pinnedFeatureKeys: Array.isArray(config.pinnedFeatureKeys)
           ? config.pinnedFeatureKeys.filter(
               (k): k is string =>
-                typeof k === 'string' &&
-                k.length > 0 &&
-                !REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(k),
+                typeof k === 'string' && k.length > 0 && isRunnablePersonalFeatureKey(k),
             )
           : [],
         activeCustomFeatureKey:
           typeof config.lastCustomFeatureKey === 'string' &&
-          !REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(config.lastCustomFeatureKey)
+          isRunnablePersonalFeatureKey(config.lastCustomFeatureKey)
             ? config.lastCustomFeatureKey
             : null,
         interludeMergePrefs: {
@@ -1794,14 +1904,24 @@ export const useAppStore = create<AppState>()(
         finaleSell5Confirmed: Boolean(config.finaleSell5Confirmed),
         finaleStartLocation:
           config.finaleStartLocation === 'map_or_home' ? 'map_or_home' : 'support_or_team',
+        // Retain the two old route IDs for the v1 shell. The batch shell reads the
+        // normalized page and subpage without losing the user's last open tab.
+        activeBatchPage:
+          config.lastFeaturePage === 'more' &&
+          'lastBatchPage' in config &&
+          config.lastBatchPage === 'servant_up'
+            ? 'servant_up'
+            : normalizeFeaturePageId(config.lastFeaturePage).subpage,
         activeFeaturePage: (() => {
+          const savedPage: unknown = config.lastFeaturePage;
+          if (savedPage === 'batch') return batchAlias('lottery');
           if (!isValidFeaturePageId(config.lastFeaturePage)) return DEFAULT_FEATURE_PAGE;
           if (config.lastFeaturePage === 'custom') {
             const pinned = Array.isArray(config.pinnedFeatureKeys) ? config.pinnedFeatureKeys : [];
             if (
               typeof config.lastCustomFeatureKey === 'string' &&
               pinned.includes(config.lastCustomFeatureKey) &&
-              !REMOVED_PERSONAL_TRAINING_TASK_NAMES.has(config.lastCustomFeatureKey)
+              isRunnablePersonalFeatureKey(config.lastCustomFeatureKey)
             ) {
               return 'custom';
             }
@@ -1825,8 +1945,7 @@ export const useAppStore = create<AppState>()(
       });
 
       // 应用主题（包括强调色）
-      const mode = resolveThemeMode(effectiveTheme);
-      applyTheme(mode, effectiveAccentColor);
+      applyTheme(effectiveTheme, effectiveAccentColor);
       setI18nLanguage(effectiveLanguage);
 
       // 同步托盘设置到后端（仅 Tauri 环境）
@@ -2702,6 +2821,7 @@ function generateConfig(): MxuConfig {
     presetInitialized: state.presetInitialized || undefined,
     singleInstanceMigrated: state.singleInstanceMigrated || undefined,
     lastFeaturePage: state.activeFeaturePage,
+    ...(state.activeBatchPage === 'servant_up' ? { lastBatchPage: state.activeBatchPage } : {}),
     pinnedFeatureKeys: state.pinnedFeatureKeys,
     lastCustomFeatureKey: state.activeCustomFeatureKey,
     interludeMergePrefs: state.interludeMergePrefs,
@@ -2780,6 +2900,7 @@ useAppStore.subscribe(
     presetInitialized: state.presetInitialized,
     singleInstanceMigrated: state.singleInstanceMigrated,
     activeFeaturePage: state.activeFeaturePage,
+    activeBatchPage: state.activeBatchPage,
     pinnedFeatureKeys: state.pinnedFeatureKeys,
     activeCustomFeatureKey: state.activeCustomFeatureKey,
     interludeMergePrefs: state.interludeMergePrefs,

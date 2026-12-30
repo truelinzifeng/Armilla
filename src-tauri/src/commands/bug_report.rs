@@ -1,4 +1,4 @@
-//! 星回 Asterloop 独立故障诊断与本地故障日志（`Asterloop-bug.log`）
+//! Armilla 穹仪 独立故障诊断与本地故障日志（`Armilla-bug.log`）
 //!
 //! 设计要点：
 //! - 存储于独立于程序目录、覆盖更新与 Syncthing 同步目录的本地可写路径：
@@ -6,7 +6,7 @@
 //!   - macOS:   `~/Library/Application Support/Asterloop/diagnostics/`
 //!   - Linux:   `$XDG_DATA_HOME/Asterloop/diagnostics/` 或 `~/.local/share/Asterloop/diagnostics/`
 //!   - 测试隔离：环境变量 `ASTERLOOP_DIAGNOSTICS_DIR` 优先。
-//! - 固定文件名 `Asterloop-bug.log`（UTF-8 纯文本持续追加，单文件 2 MiB 轮换、保留最多 3 份历史，总占用 <= 8 MiB），
+//! - 固定文件名 `Armilla-bug.log`（UTF-8 纯文本持续追加，单文件 2 MiB 轮换、保留最多 3 份历史，总占用 <= 8 MiB），
 //!   与普通运行流水日志完全分离，清理普通日志/清缓存/升级均不会删除。
 //! - 由桌面后端统一写入与持久化状态索引（`bug-state.json`）：
 //!   - 任务开始即落盘 `activeRun` 标记；运行中在内存保留最近关键轨迹并按里程碑/节流落盘；
@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 use sysinfo::{Pid, System};
 use tauri::{Emitter, Manager};
 
-pub const BUG_LOG_FILENAME: &str = "Asterloop-bug.log";
+pub const BUG_LOG_FILENAME: &str = "Armilla-bug.log";
 const STATE_FILENAME: &str = "bug-state.json";
 const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024; // 2 MiB per file
 const MAX_LOG_ROTATIONS: usize = 3; // total <= 8 MiB
@@ -485,7 +485,7 @@ fn is_confirmed_bond_goal_stop(node: &str, parsed: &Value) -> bool {
 fn friendly_running_stage_label(node: &str, stage: Option<&str>) -> Option<&'static str> {
     match node {
         "回主界面" | "主界面判断-main-ui" | "主界面判断-返回" => Some("正在返回主界面"),
-        "执行整理礼物盒" => Some("正在出售种火"),
+        "执行整理礼物盒" => Some("正在变还种火"),
         "地图导航" | "终章-核对地点" | "终章-重进上次执行" => Some("正在返回关卡"),
         "羁绊换人-重进原关卡" | "羁绊换人-上次执行" | "羁绊换人-唯一关卡" => Some("正在重进关卡"),
         "羁绊换人-等待助战" => Some("正在等待助战列表"),
@@ -693,9 +693,9 @@ fn format_incident_log_entry(inc: &BugIncident, is_export: bool, is_test_data: b
     if is_export {
         lines.push("================================================================".to_string());
         if is_test_data {
-            lines.push("【测试数据样例】星回 Asterloop 单次故障导出报告（脱敏）".to_string());
+            lines.push("【测试数据样例】Armilla 穹仪 单次故障导出报告（脱敏）".to_string());
         } else {
-            lines.push("星回 Asterloop 单次故障导出报告（已自动脱敏，可直接发给开发者排查）".to_string());
+            lines.push("Armilla 穹仪 单次故障导出报告（已自动脱敏，可直接发给开发者排查）".to_string());
         }
         lines.push("================================================================".to_string());
     }
@@ -860,7 +860,7 @@ impl BugReportManager {
         if meta.len() < MAX_LOG_BYTES {
             return;
         }
-        // 轮换 Asterloop-bug.log.(N-1) -> .N，超出上限删除最旧
+        // 轮换 Armilla-bug.log.(N-1) -> .N，超出上限删除最旧
         for idx in (1..=MAX_LOG_ROTATIONS).rev() {
             let dst = self.dir.join(format!("{}.{}", BUG_LOG_FILENAME, idx));
             if idx == MAX_LOG_ROTATIONS && dst.exists() {
@@ -1015,7 +1015,7 @@ impl BugReportManager {
                 format!("任务启动于 {}，最后心跳 {}。", active.started_at, active.last_heartbeat_at),
                 format!("最后已确认成功步骤：{}。", last_ok),
                 format!("已确认完成场数：{}。", prog),
-                "下次启动时确认旧进程已不在运行，未自动续刷或重放出售/梦火操作。".to_string(),
+                "下次启动时确认旧进程已不在运行，未自动续刷或重放变还/梦火操作。".to_string(),
             ],
             hypothesis: "原因未确认（可能为程序被强杀、崩溃、系统重启或断电；最后数条内存轨迹可能未能落盘）。".to_string(),
             suggestion: "请先核对游戏当前画面与体力/从者仓库状态，确认无误后再手动启动；如需排查请点击「导出本次故障」。".to_string(),
@@ -1258,7 +1258,10 @@ impl BugReportManager {
                 .filter(|s| !s.is_empty())
                 .unwrap_or(if node_name.is_empty() { stage } else { &node_name });
             let status = st.get("status").and_then(|v| v.as_str()).unwrap_or("info");
-            let detail_text = st.get("detail").and_then(|v| v.as_str()).unwrap_or("");
+            // Normalize legacy agent wording only in human-readable fields.
+            let detail_text = st.get("detail").and_then(|v| v.as_str()).unwrap_or("")
+                .replace("出售种火", "变还种火");
+            let detail_text = detail_text.as_str();
             if st["error_code"] == "FGO_INVALID_OPERATION" && self.watch.is_some()
                 && !run.manual_stop_requested && !run.bond_goal_stopped
             {
@@ -1323,7 +1326,7 @@ impl BugReportManager {
             let active_label = st
                 .get("active_label")
                 .and_then(|v| v.as_str())
-                .map(|s| s.trim().to_string());
+                .map(|s| s.trim().replace("出售种火", "变还种火"));
             run.dirty = true;
             if let Some(label) = active_label {
                 self.active_stage_label = if label.is_empty() { None } else { Some(label) };
@@ -1926,7 +1929,7 @@ impl BugReportManager {
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
             .collect();
-        let file_name = format!("Asterloop-bug-{}.txt", safe_id);
+        let file_name = format!("Armilla-bug-{}.txt", safe_id);
         let file_path = exports_dir.join(&file_name);
         let content = format_incident_log_entry(&inc, true, is_test_data);
         fs::write(&file_path, content.as_bytes()).map_err(|e| format!("写入导出文件失败: {}", e))?;
@@ -2011,7 +2014,7 @@ const STALL_REASON: &str = "周回连续 3 分钟无有效进展，疑似游戏�
 
 pub(super) fn notify_stall(app: &tauri::AppHandle) {
     emit_updated(Some(app), &get_state_impl());
-    let _ = super::notification::send_notification(app, "星回 · 周回保护停机", STALL_REASON);
+    let _ = super::notification::send_notification(app, "Armilla 穹仪 · 周回保护停机", STALL_REASON);
 }
 
 pub fn on_task_posted(
@@ -2479,6 +2482,7 @@ mod tests {
 
         // 单次导出脱敏文件
         let exported = mgr3.export_incident(&inc.event_id, true).unwrap();
+        assert!(exported.file_name.starts_with("Armilla-bug-"));
         assert!(Path::new(&exported.file_path).exists());
         assert!(exported.content.contains("【测试数据样例】"));
         assert!(exported.content.contains("12/37"));
@@ -2626,6 +2630,23 @@ mod tests {
     }
 
     #[test]
+    fn finale_uses_current_wording_for_pipeline_and_legacy_agent_events() {
+        assert_eq!(friendly_running_stage_label("执行整理礼物盒", None), Some("正在变还种火"));
+        let dir = tempdir().unwrap();
+        let mut mgr = BugReportManager::new_in_dir(dir.path().to_path_buf());
+        mgr.start_run("i", Some(72), "终章", "{}");
+        mgr.handle_maa_event("i", "Node.Action.Starting", r#"{"focus":{"asterloop_stage":{
+            "root_task_id":72,"stage":"变还开始","status":"started","active_label":"正在出售种火"
+        }}}"#);
+        assert_eq!(mgr.active_stage_label.as_deref(), Some("正在变还种火"));
+        mgr.handle_maa_event("i", "Node.Action.Failed", r#"{"focus":{"asterloop_stage":{
+            "root_task_id":72,"stage":"返回主界面","status":"failed","detail":"尚未开始出售种火"
+        }}}"#);
+        let run = mgr.state.active_run.as_ref().unwrap();
+        assert_eq!(run.original_failure_reason.as_deref(), Some("尚未开始变还种火"));
+    }
+
+    #[test]
     fn finale_return_home_failure_preserves_original_node_and_stage() {
         let dir = tempdir().unwrap();
         let mut mgr = BugReportManager::new_in_dir(dir.path().to_path_buf());
@@ -2699,6 +2720,7 @@ mod tests {
 
     #[test]
     fn log_rotation_caps_file_size() {
+        assert_eq!(BUG_LOG_FILENAME, "Armilla-bug.log");
         let dir = tempdir().unwrap();
         let mut mgr = BugReportManager::new_in_dir(dir.path().to_path_buf());
         let big = "X".repeat((MAX_LOG_BYTES as usize) + 64);

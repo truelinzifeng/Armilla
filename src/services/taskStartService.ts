@@ -1,5 +1,6 @@
 import type { Instance, OptionValue } from '@/types/interface';
-import type { TaskRunFilterOptions } from '@/utils/taskRunFilter';
+import { FP_CE_OPT } from './expballService';
+import { filterTasksForRun, type TaskRunFilterOptions } from '@/utils/taskRunFilter';
 import type { ChainedPreNavPlan } from '@/utils/featureNavigation';
 
 export type AutoConnectPhase = 'idle' | 'searching' | 'connecting' | 'loading_resource';
@@ -29,6 +30,12 @@ export const taskStartService = {
 
   async start(instance: Instance, options?: TaskStartOptions): Promise<boolean> {
     if (!handler) return false;
+    // The legacy "定位测试" button must never run a real workflow after normalization.
+    for (const task of filterTasksForRun(instance.selectedTasks, options)) {
+      if (task.taskName !== '搓丸子') continue;
+      const mode = options?.taskOptionOverrides?.[task.id]?.[FP_CE_OPT.RUN_MODE];
+      if (mode?.type === 'select' && mode.caseName === 'test_servant') return false;
+    }
     return handler(instance, options);
   },
 };

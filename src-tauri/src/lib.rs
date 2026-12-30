@@ -410,13 +410,13 @@ pub fn run() {
             commands::game_data::get_servant_face_options,
             commands::game_data::get_maafgo_face_url_data,
             commands::game_data::refresh_game_data,
-            // 星回 Asterloop 自身更新器（Ed25519 验签 + 同步区外暂存 + 退出后安全替换）
+            // Armilla 穹仪 自身更新器（Ed25519 验签 + 同步区外暂存 + 退出后安全替换）
             commands::asterloop_update::get_asterloop_update_status,
             commands::asterloop_update::check_asterloop_update,
             commands::asterloop_update::set_asterloop_auto_update,
             commands::asterloop_update::set_asterloop_update_guards,
             commands::asterloop_update::request_asterloop_relaunch_update,
-            // 星回 Asterloop 独立故障诊断与 Asterloop-bug.log 管理
+            // Armilla 穹仪 独立故障诊断与 Armilla-bug.log 管理
             commands::bug_report::bug_report_get_state,
             commands::bug_report::bug_report_mark_read,
             commands::bug_report::bug_report_mark_all_read,

@@ -7,8 +7,8 @@ export { isTauri };
 const log = loggers.app;
 
 // 最小窗口尺寸（逻辑像素）
-export const MIN_WINDOW_WIDTH = 800;
-export const MIN_WINDOW_HEIGHT = 500;
+export const MIN_WINDOW_WIDTH = 880;
+export const MIN_WINDOW_HEIGHT = 620;
 
 // 最大窗口尺寸（逻辑像素）
 // 多屏/DPI 异常时可能出现离谱的尺寸回传，需在持久化与恢复前拦截

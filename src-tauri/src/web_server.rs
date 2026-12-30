@@ -326,7 +326,7 @@ pub async fn start_web_server(
             "/battle-editor/stop",
             axum::routing::post(handle_stop_battle_editor),
         )
-        // 星回 Asterloop 自身更新器 REST 桥接
+        // Armilla 穹仪 自身更新器 REST 桥接
         .route(
             "/asterloop-update/status",
             get(handle_get_asterloop_update_status),
@@ -347,7 +347,7 @@ pub async fn start_web_server(
             "/asterloop-update/relaunch",
             axum::routing::post(handle_request_asterloop_relaunch_update),
         )
-        // 星回 Asterloop 独立故障诊断与 Asterloop-bug.log REST 桥接
+        // Armilla 穹仪 独立故障诊断与 Armilla-bug.log REST 桥接
         .route("/bug-report/state", get(handle_bug_report_get_state))
         .route(
             "/bug-report/mark-read",

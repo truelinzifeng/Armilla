@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
 
-export const ASTERLOOP_APP_VERSION = '1.7.0';
+export const ASTERLOOP_APP_VERSION = '2.0.0';
 
 export interface AsterloopUpdateStatus {
   currentVersion: string;
@@ -26,7 +26,7 @@ export interface AsterloopUpdateStatus {
 
 const DEFAULT_STATUS: AsterloopUpdateStatus = {
   currentVersion: ASTERLOOP_APP_VERSION,
-  repo: 'truelinzifeng/Asterloop',
+  repo: 'truelinzifeng/Armilla',
   autoUpdate: true,
   state: 'idle',
   latestVersion: null,
@@ -101,7 +101,7 @@ export async function checkAsterloopUpdateNow(
     setStatus(res);
     return res;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '检查星回更新失败，请稍后重试';
+    const msg = err instanceof Error ? err.message : '检查 Armilla 穹仪更新失败，请稍后重试';
     const next: AsterloopUpdateStatus = {
       ...cachedStatus,
       state: cachedStatus.stagedVersion ? 'staged' : 'error',
@@ -166,7 +166,7 @@ export async function requestAsterloopRelaunchAndUpdate(): Promise<void> {
 }
 
 /**
- * 启动后静默检查星回自身更新（绝不阻塞界面）：
+ * 启动后静默检查 Armilla 穹仪自身更新（绝不阻塞界面）：
  * - 先读取状态与自动更新开关；
  * - 若已开启自动更新且尚无暂存新版，后台静默检查并在有新版时下载到同步区外并验签。
  */
