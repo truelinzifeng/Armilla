@@ -836,7 +836,7 @@ export function FarmingPage() {
                             className="btn btn--sm"
                             onClick={() => openMatchedSchemeInEditor(matchedScheme)}
                           >
-                            编辑
+                            <span data-testid={`scheme-edit-${matchedScheme.filename}`}>编辑</span>
                           </button>
                         )}
                         <button
@@ -878,7 +878,9 @@ export function FarmingPage() {
                                 onClick={() => handleSelectScheme(scheme.filename)}
                                 className={`scheme-chip${active ? ' active' : ''}`}
                               >
-                                <span>{scheme.displayName}</span>
+                                <span data-testid={active ? 'active-scheme-title' : undefined}>
+                                  {scheme.displayName}
+                                </span>
                               </button>
                             );
                           })
@@ -921,6 +923,7 @@ export function FarmingPage() {
                           textAlign: 'center',
                           padding: '14px 0',
                         }}
+                        data-testid="active-scheme-title"
                       >
                         {t('farmingDesk.select')}
                       </div>
@@ -1059,9 +1062,18 @@ export function FarmingPage() {
                           <span data-testid="footer-completed-count">
                             {progressDisplay.completedText}
                           </span>
-                          /{progressDisplay.totalCount}
+                          /<span data-testid={isThisRunning ? 'footer-battle-count' : undefined}>
+                            {progressDisplay.totalCount}
+                          </span>
                         </span>
                       </span>
+                      {isThisRunning && (
+                        <span className="sr-only" data-testid="footer-running-stage">
+                          {t('runProgress.' + (farmingProgress.phase ?? 'preparing'), {
+                            count: (farmingProgress.completedCount ?? 0) + 1,
+                          })}
+                        </span>
+                      )}
                       <span className="pedestal-telemetry__time">{formatHms(elapsedSec)}</span>
                     </div>
                     <div className="pedestal-telemetry__track">
@@ -1079,7 +1091,7 @@ export function FarmingPage() {
                       <input
                         type="text"
                         inputMode="numeric"
-                        data-testid="footer-battle-count"
+                        data-testid={isThisRunning ? 'footer-battle-input' : 'footer-battle-count'}
                         aria-label="刷取总场数"
                         disabled={isRunning}
                         value={state.battleCount}
@@ -1114,7 +1126,7 @@ export function FarmingPage() {
                     />
                   </div>
 
-                  {/* 行 3：纯文字宝石主行动键（无 ▶ / ■ 符号） */}
+                  {/* 行 3：纯文字宝石主行动键 */}
                   {isRunning ? (
                     <button
                       type="button"
@@ -1435,7 +1447,6 @@ export function FarmingPage() {
         open={bondPickerOpen}
         mode="multi"
         title="配置备选换上场从者"
-        subtitle="按选中顺序追加并保存"
         catalog={catalog}
         catalogLoading={catalogLoading}
         catalogError={catalogError}

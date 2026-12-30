@@ -8,6 +8,7 @@ import {
   farmingChanges,
   FINALE_OPT,
   findActiveFarmingTask,
+  formatSchemeMeta,
   listBattleSchemes,
   resolveGameDataRegion,
   supportsFinaleFullBoxRecovery,
@@ -40,7 +41,7 @@ function formatConfirmFinaleBurnScope(finaleState: FinaleInventoryState): string
   if (finaleState.sell4) stars.push('4★');
   if (finaleState.sell5) stars.push('5★');
   const starText = stars.length > 0 ? `${stars.join(' + ')} 种火` : '未勾选星级';
-  const qpText = finaleState.qpFullContinue ? 'QP 满继续变还' : 'QP 满停止';
+  const qpText = finaleState.qpFullContinue ? 'QP 满时继续变还' : 'QP 满停止';
   return `变还 ${starText}（${qpText}）`;
 }
 
@@ -474,6 +475,11 @@ function FarmingDraftModal({
                 >
                   {plan.schemeDisplayLabel}
                 </strong>
+                {matchedScheme && (
+                  <span className="sr-only" data-testid="confirm-scheme-meta">
+                    {formatSchemeMeta(matchedScheme)}
+                  </span>
+                )}
                 {mode === 'finale' && (
                   <span className="badge badge--solid" data-testid="confirm-mode-badge">
                     柱子战

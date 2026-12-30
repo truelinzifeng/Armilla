@@ -85,16 +85,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.up-prereq-note {
-  margin-top: 2px;
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.55;
-}
 
 /* 选卡弹窗：头像与列表项 */
 .picker-avatar {

@@ -1447,6 +1447,10 @@ mod tests {
         use std::os::unix::fs::symlink;
         use std::os::unix::net::UnixListener;
 
+        // Keep the socket path below macOS sockaddr_un.sun_path even with a long TMPDIR.
+        #[cfg(target_os = "macos")]
+        let root = TestDir(tempfile::tempdir_in("/tmp").unwrap().keep());
+        #[cfg(not(target_os = "macos"))]
         let root = TestDir::new();
         let outside = TestDir::new();
         outside.write("secret.png", b"private image");
@@ -1495,11 +1499,19 @@ mod tests {
         root.write("debug/screencap/a%5Cb.png", b"literal percent");
         root.write("debug/screencap/C:frame.png", b"literal colon");
         let invalid_name = std::ffi::OsString::from_vec(b"bad\xff.png".to_vec());
-        std::fs::write(
-            root.0.join("debug/screencap").join(invalid_name),
-            b"non-UTF-8",
-        )
-        .unwrap();
+        assert_eq!(
+            encode_image_archive_path(Path::new(&invalid_name)).as_deref(),
+            Some("bad%FF.png")
+        );
+        // APFS rejects non-UTF-8 filenames. Exercise the literal escape on disk there.
+        #[cfg(target_os = "macos")]
+        let (disk_name, archive_name) = (
+            std::ffi::OsString::from("bad%FF.png"),
+            "screencap/bad%25FF.png",
+        );
+        #[cfg(not(target_os = "macos"))]
+        let (disk_name, archive_name) = (invalid_name, "screencap/bad%FF.png");
+        std::fs::write(root.0.join("debug/screencap").join(disk_name), b"non-UTF-8").unwrap();
 
         let entries = read_export(&root.export());
         assert_eq!(entries.len(), 5);
@@ -1510,7 +1522,7 @@ mod tests {
                 ("screencap/a/b.png".into(), b"nested image".to_vec()),
                 ("screencap/a%255Cb.png".into(), b"literal percent".to_vec()),
                 ("screencap/C%3Aframe.png".into(), b"literal colon".to_vec()),
-                ("screencap/bad%FF.png".into(), b"non-UTF-8".to_vec()),
+                (archive_name.into(), b"non-UTF-8".to_vec()),
             ])
         );
     }

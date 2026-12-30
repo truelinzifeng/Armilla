@@ -44,7 +44,8 @@ function fixture(t: { after: (fn: () => void) => void }) {
   mkdirSync(join(bundle, 'Contents', 'MacOS'), { recursive: true });
   writeFileSync(join(bundle, 'Contents', 'Info.plist'), '<plist/>');
   writeFileSync(join(bundle, 'Contents', 'MacOS', 'MaaEnd'), 'test executable');
-  return bundle;
+  // The signing code canonicalizes the bundle (e.g. /var -> /private/var on macOS).
+  return fs.realpathSync(bundle);
 }
 
 function codesignStub(

@@ -61,15 +61,15 @@ export function LoadingScreen({
 
           {/* 错误状态 */}
           {loadingState === 'error' && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 space-y-3">
-              <div className="flex items-center justify-center gap-2 text-red-600 dark:text-red-400">
+            <div className="bg-red-50 border border-red-200 rounded-lg p-4 space-y-3">
+              <div className="flex items-center justify-center gap-2 text-red-600">
                 <AlertCircle className="w-5 h-5" />
                 <span className="font-medium">{t('loadingScreen.loadFailed')}</span>
               </div>
-              <p className="text-sm text-red-600 dark:text-red-400">{errorMessage}</p>
+              <p className="text-sm text-red-600">{errorMessage}</p>
               <button
                 onClick={onRetry}
-                className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-red-100 dark:bg-red-900/30 hover:bg-red-200 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 rounded-lg transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-red-100 hover:bg-red-200 text-red-700 rounded-lg transition-colors"
               >
                 <RefreshCw className="w-4 h-4" />
                 {t('loadingScreen.retry')}

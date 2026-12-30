@@ -322,10 +322,10 @@ export const useAppStore = create<PersonalAppState>()(
     autoClearLogsOnLaunch: false,
     helpImproveSoftware: false,
     customAccents: [],
-    setTheme: (theme) => {
+    setTheme: (choice) => {
+      const theme = resolveThemeMode(choice);
       set({ theme });
-      const mode = resolveThemeMode(theme);
-      applyTheme(mode, get().accentColor);
+      applyTheme(theme, get().accentColor);
       if (!isTauri()) patchWebUIAppearance({ theme });
     },
     setAccentColor: (accent) => {
@@ -1780,7 +1780,7 @@ export const useAppStore = create<PersonalAppState>()(
       // 确定实际使用的外观设置
       const localAppearance = isWebUI ? loadWebUIAppearance() : null;
       const localLayout = isWebUI ? loadWebUILayout() : null;
-      const effectiveTheme = localAppearance?.theme ?? config.settings.theme;
+      const effectiveTheme = resolveThemeMode(localAppearance?.theme ?? config.settings.theme);
       const personal = isSingleInstanceFeatureNav(get().projectInterface);
       const effectiveAccentColor = personal ? 'deepsea' : localAppearance?.accentColor ?? configAccentColor;
       const effectiveLanguage = localAppearance?.language ?? config.settings.language;
@@ -1945,8 +1945,7 @@ export const useAppStore = create<PersonalAppState>()(
       });
 
       // 应用主题（包括强调色）
-      const mode = resolveThemeMode(effectiveTheme);
-      applyTheme(mode, effectiveAccentColor);
+      applyTheme(effectiveTheme, effectiveAccentColor);
       setI18nLanguage(effectiveLanguage);
 
       // 同步托盘设置到后端（仅 Tauri 环境）

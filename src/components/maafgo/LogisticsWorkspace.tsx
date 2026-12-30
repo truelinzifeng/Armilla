@@ -30,7 +30,6 @@ import { LOGISTICS_BRIEFING_EVENT } from '@/services/runHistoryService';
 import { taskStartService } from '@/services/taskStartService';
 import { FpCePage } from './FpCePage';
 import { LotteryPage } from './LotteryPage';
-import { RunBriefingModal } from './RunBriefingModal';
 import {
   findServantUpTask,
   readServantUpSelection,
@@ -96,10 +95,7 @@ function formatTimer(seconds: number): string {
   const h = Math.floor(safe / 3600);
   const m = Math.floor((safe % 3600) / 60);
   const s = safe % 60;
-  if (h > 0) {
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function LogisticsWorkspace() {
@@ -115,7 +111,6 @@ export function LogisticsWorkspace() {
   const instanceId = instance?.id ?? null;
 
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [briefing, setBriefing] = useState<LogisticsRunBriefing | null>(null);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
 
   const activeRunRef = useRef<{
@@ -141,7 +136,7 @@ export function LogisticsWorkspace() {
     };
   }, [region]);
 
-  // 实时运行时长计时器（MM:SS / HH:MM:SS）
+  // 实时运行时长计时器（HH:MM:SS）
   useEffect(() => {
     if (!isRunning) {
       setElapsedSec(0);
@@ -167,7 +162,6 @@ export function LogisticsWorkspace() {
       if (activeRunRef.current) {
         activeRunRef.current.briefingReceived = true;
       }
-      setBriefing(detail.briefing);
     };
     window.addEventListener(LOGISTICS_BRIEFING_EVENT, onBriefing);
     return () => window.removeEventListener(LOGISTICS_BRIEFING_EVENT, onBriefing);
@@ -194,7 +188,9 @@ export function LogisticsWorkspace() {
           Date.now(),
           exitStatus,
         );
-        setBriefing(parsed);
+        window.dispatchEvent(
+          new CustomEvent(LOGISTICS_BRIEFING_EVENT, { detail: { instanceId, briefing: parsed } }),
+        );
       }, 120);
       return () => window.clearTimeout(timer);
     }
@@ -388,8 +384,6 @@ export function LogisticsWorkspace() {
           </footer>
         </div>
       </div>
-
-      <RunBriefingModal briefing={briefing} onClose={() => setBriefing(null)} />
     </div>
   );
 }

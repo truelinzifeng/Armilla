@@ -29,7 +29,7 @@ export interface InfoModalProps {
  *   3. 关闭时最小化到托盘；
  *   4. 多开检测；
  *   5. 自动清理运行日志；
- *   6. Armilla-bug.log 查看与导出（底层平滑兼容原 Asterloop-bug.log 路径）。
+ *   6. Armilla-bug.log 查看与导出。
  */
 export function InfoModal({ open, onClose }: InfoModalProps) {
   const { t } = useTranslation();

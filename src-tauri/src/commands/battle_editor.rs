@@ -174,18 +174,17 @@ const BRIDGE_SCRIPT_BODY: &str = r#"(function(){
     }, 150);
   };
   window.addEventListener('message', function(ev){
-    var msg = ev && ev.data;
+    if (window.parent === window || ev.source !== window.parent) return;
+    var msg = ev.data;
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'mxu-open-battle' && typeof msg.filename === 'string') {
       if (msg.filename === '__new__') openNewBattle();
       else openByFilename(msg.filename, msg.tab || '');
     } else if (msg.type === 'mxu-switch-tab' && typeof msg.tab === 'string') {
       switchToTab(msg.tab);
-    } else if (msg.type === 'mxu-sync-theme' && (msg.theme === 'light' || msg.theme === 'dark')) {
-      try {
-        localStorage.setItem('maafgo-editor-theme-v2', msg.theme);
-        document.documentElement.setAttribute('data-theme', msg.theme);
-      } catch(_) {}
+    } else if (msg.type === 'mxu-sync-theme' && msg.theme === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+      try { localStorage.setItem('maafgo-editor-theme-v2', 'light'); } catch(_) {}
     }
   });
   var boot = function(){

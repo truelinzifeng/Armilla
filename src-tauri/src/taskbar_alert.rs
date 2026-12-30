@@ -1,4 +1,4 @@
-//! 星回 Asterloop · Windows 任务栏红色故障提醒与主窗口故障提醒
+//! Armilla 穹仪 · Windows 任务栏红色故障提醒与主窗口故障提醒
 //!
 //! 设计要点：
 //! - 任务栏红色提醒绑定到真正拥有任务栏按钮的主窗口（`"main"`）：
@@ -23,8 +23,8 @@ pub const FAULT_ALERT_LOGICAL_WIDTH: f64 = 468.0;
 pub const FAULT_ALERT_COLLAPSED_HEIGHT: f64 = 308.0;
 pub const FAULT_ALERT_EXPANDED_HEIGHT: f64 = 524.0;
 
-const TRAY_TOOLTIP_DEFAULT: &str = "星回 Asterloop";
-const TRAY_TOOLTIP_UNREAD_FAULT: &str = "星回 Asterloop · 有未读故障，点击查看";
+const TRAY_TOOLTIP_DEFAULT: &str = "Armilla 穹仪";
+const TRAY_TOOLTIP_UNREAD_FAULT: &str = "Armilla 穹仪 · 有未读故障，点击查看";
 
 static LAST_SHOWN_SIGNATURE: Mutex<Option<String>> = Mutex::new(None);
 

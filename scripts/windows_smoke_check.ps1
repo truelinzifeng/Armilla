@@ -6,9 +6,9 @@
 
 $ErrorActionPreference = "Stop"
 
-$exePath = Join-Path $AppDir "Asterloop.exe"
+$exePath = Join-Path $AppDir "Armilla.exe"
 if (-not (Test-Path $exePath)) {
-    throw "Asterloop.exe not found in $AppDir"
+    throw "Armilla.exe not found in $AppDir"
 }
 
 $vi = (Get-Item $exePath).VersionInfo
@@ -24,7 +24,7 @@ $report = [ordered]@{
     status           = "RUNNING"
 }
 
-Write-Host "[Smoke] Starting Asterloop.exe from $AppDir ..."
+Write-Host "[Smoke] Starting Armilla.exe from $AppDir ..."
 $proc = Start-Process -FilePath $exePath -WorkingDirectory $AppDir -PassThru
 
 try {
@@ -32,7 +32,7 @@ try {
     $ready = $false
     for ($i = 0; $i -lt 90; $i++) {
         if ($proc.HasExited) {
-            throw "Asterloop.exe exited prematurely with code $($proc.ExitCode)"
+            throw "Armilla.exe exited prematurely with code $($proc.ExitCode)"
         }
         try {
             $resp = Invoke-WebRequest -Uri "$apiBase/api/interface" -TimeoutSec 2 -UseBasicParsing
@@ -61,11 +61,11 @@ try {
     }
     Write-Host "[Smoke] /api/interface OK ($ifaceVer)"
 
-    # 2. Verify embedded frontend HTML served by Asterloop.exe (contains 星回 Asterloop)
+    # 2. Verify embedded frontend HTML served by Armilla.exe (contains Armilla 穹仪)
     $html = (Invoke-WebRequest -Uri "$apiBase/" -TimeoutSec 10 -UseBasicParsing).Content
-    $hasTitle = $html -match "Asterloop"
+    $hasTitle = $html -match "Armilla"
     if (-not $hasTitle) {
-        throw "Embedded frontend HTML did not contain 'Asterloop'"
+        throw "Embedded frontend HTML did not contain 'Armilla'"
     }
     $report.checks.embeddedFrontend = [ordered]@{
         ok       = $true
@@ -140,9 +140,9 @@ try {
         agentDirExists  = Test-Path (Join-Path $AppDir "agent")
     }
 
-    # 7. Verify Asterloop self-updater status endpoint & version
+    # 7. Verify Armilla self-updater status endpoint & version
     $upd = Invoke-RestMethod -Uri "$apiBase/api/asterloop-update/status" -TimeoutSec 10
-    if ($upd.repo -ne "truelinzifeng/Asterloop" -or [string]::IsNullOrWhiteSpace($upd.currentVersion)) {
+    if ($upd.repo -ne "truelinzifeng/Armilla" -or [string]::IsNullOrWhiteSpace($upd.currentVersion)) {
         throw "Unexpected /api/asterloop-update/status response"
     }
     $report.checks.asterloopUpdater = [ordered]@{

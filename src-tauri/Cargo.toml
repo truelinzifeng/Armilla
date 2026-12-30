@@ -1,13 +1,13 @@
 [package]
 name = "mxu"
 version = "1.7.0"
-description = "星回 Asterloop — FGO 个人工作台（基于 MaaFgo / MXU）"
+description = "Armilla 穹仪 — FGO 个人工作台（基于 MaaFgo / MXU）"
 authors = ["truelinzifeng", "MXU & MaaFgo contributors"]
 edition = "2021"
-default-run = "Asterloop"
+default-run = "Armilla"
 
 [[bin]]
-name = "Asterloop"
+name = "Armilla"
 path = "src/main.rs"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

@@ -674,13 +674,15 @@ test('Suite A6: Expball auto-feed servant/level validation & Pillar Battle Bond 
     false,
   );
 
-  // Off preserves selection in optionValues while levelup=false passes safety cleanly
+  // An incomplete legacy wire must be guarded before it can be submitted.
   const offFeedWire = JSON.stringify({
     执行搓丸子: {
       attach: { mode: 'normal', levelup: false, level_servant_id: '100100', target_level: 90 },
     },
   });
-  assert.equal(supportPolicy.validatePersonalModeTaskSafety(feedTaskBase, offFeedWire).safe, true);
+  assert.equal(supportPolicy.validatePersonalModeTaskSafety(feedTaskBase, offFeedWire).safe, false);
+  const locked = supportPolicy.applyPersonalModePipelineGuards(offFeedWire, feedTaskBase);
+  assert.equal(supportPolicy.validatePersonalModeTaskSafety(feedTaskBase, locked).safe, true);
 
   // 3. Pillar Battle Bond Rotation (>3 ordered candidates, specified level 10, backline slots 4/5/6)
   const orderedIds = [800100, 100100, 200100, 300100, 400100];
@@ -872,6 +874,12 @@ test('T1/T4 PI 指定从者、筛选模板、补领及目标等级必须一致�
       assert.equal(run.check().safe, false);
     } else {
       const a = run.wire['执行强化从者'].attach;
+      for (const key of ['one_key3', 'one_key4', 'one_key5']) {
+        assert.equal(a[key], false);
+        delete a[key];
+        assert.equal(run.check().safe, false, key);
+        a[key] = false;
+      }
       assert.equal(a.servant_id, String(entry.id));
       assert.equal(a.target_level, 120);
       assert.equal(a.exp_bonus, false);
@@ -918,6 +926,10 @@ test('T2/T3 真实保留名单、5 组参数、100 抽互斥及旧喂从者通�
   }));
   const edits = exp.buildExpballKeepTargetEdits(targets, true, pi);
   assert.deepEqual(exp.readExpballKeepTargets(edits), targets);
+  assert.throws(() => exp.buildExpballKeepTargetEdits(targets, true), /名单/);
+  const withoutLastSlot = { ...pi, option: { ...pi.option } };
+  delete withoutLastSlot.option['搓丸子-保留目标5-礼装'];
+  assert.throws(() => exp.buildExpballKeepTargetEdits(targets, true, withoutLastSlot), /名单/);
   for (const invalid of [
     [],
     [...targets, targets[0]],
@@ -954,6 +966,13 @@ test('T2/T3 真实保留名单、5 组参数、100 抽互斥及旧喂从者通�
     ],
     ['normal', 9999, 999999999, 9999, true, false, false, false],
   );
+  for (const key of Object.keys(exp.EXPBALL_GUARDS)) {
+    const missing = { ...a };
+    delete missing[key];
+    run.wire['执行搓丸子'].attach = missing;
+    assert.equal(run.check().safe, false, key);
+  }
+  run.wire['执行搓丸子'].attach = a;
   assert.equal(a.target_5_count, 9999);
   assert.equal(a.target_2_kind, 'equip');
   assert.equal(a.stop_targets, true);
@@ -963,6 +982,7 @@ test('T2/T3 真实保留名单、5 组参数、100 抽互斥及旧喂从者通�
     { max_material_batches: 0 },
     { max_ce_qp: 0 },
     { max_cycles: 0 },
+    { stop_targets: 'false' },
     { target_1_mode: 'all' },
     { target_1_id: '999999999' },
   ]) {
@@ -1122,6 +1142,22 @@ test('T7/T8 周回和柱子战均禁编队限制、锁定方案助战与策略�
     assert.deepEqual(wire[farming.FARMING_ENTRY].attach.bond_ten_plus_levels, []);
     const safe = () =>
       supportPolicy.validatePersonalModeTaskSafety(task, JSON.stringify(wire)).safe;
+    assert.equal(safe(), true);
+    const repeat = wire[farming.FARMING_ENTRY].attach;
+    for (const [obj, prop] of [
+      [wire['进本-助战兜底跳过编队'], 'enabled'],
+      [wire['Chaldea助战action'].attach, 'fallback_after_refresh'],
+      [repeat, 'bond_ten_plus_explicit'],
+      [repeat, 'bond_ten_plus_levels'],
+    ] as const) {
+      const value = obj[prop];
+      delete obj[prop];
+      assert.equal(safe(), false, prop);
+      obj[prop] = value;
+    }
+    repeat.bond_ten_plus_action = 'record_only';
+    assert.equal(safe(), false);
+    repeat.bond_ten_plus_action = 'none';
     assert.equal(safe(), true);
     wire['进本流程'].next = ['进本-选择助战'];
     assert.equal(safe(), false);

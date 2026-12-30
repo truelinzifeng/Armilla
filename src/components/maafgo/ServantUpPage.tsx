@@ -72,7 +72,7 @@ export function ServantUpPage({ embedded = false }: ServantUpPageProps) {
   const projectInterface = useAppStore((s) => s.projectInterface);
   const setTaskOptionValue = useAppStore((s) => s.setTaskOptionValue);
   const toggleTaskEnabled = useAppStore((s) => s.toggleTaskEnabled);
-  const addTaskToInstance = useAppStore((s) => s.addTaskToInstance);
+  const ensureServantUpTask = useAppStore((s) => s.ensureServantUpTask);
 
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -112,10 +112,8 @@ export function ServantUpPage({ embedded = false }: ServantUpPageProps) {
   // 如旧实例尚未种入「强化从者」任务，自动静默补齐
   useEffect(() => {
     if (!instance || !projectInterface || task) return;
-    const def = projectInterface.task.find((t) => t.name === SERVANT_UP_TASK_NAME);
-    if (!def) return;
-    addTaskToInstance(instance.id, def);
-  }, [instance, projectInterface, task, addTaskToInstance]);
+    ensureServantUpTask(instance.id);
+  }, [instance, projectInterface, task, ensureServantUpTask]);
 
   // T1 & T4 静默防护：强制关闭一键领取 3/4/5★、关闭经验加成、锁定全从者列表选择方式
   useEffect(() => {
@@ -229,7 +227,6 @@ export function ServantUpPage({ embedded = false }: ServantUpPageProps) {
   const metaParts: string[] = [];
   if (selectedCat?.rarity !== undefined) metaParts.push(`${selectedCat.rarity}★`);
   if (selectedCat?.className) metaParts.push(getServantClassDisplay(selectedCat.className));
-  if (selectedEntry) metaParts.push(`ID ${selectedEntry.id}`);
 
   const canStart = Boolean(selectedEntry) && levelValid && !isRunning;
 
@@ -359,11 +356,6 @@ export function ServantUpPage({ embedded = false }: ServantUpPageProps) {
             ))}
           </div>
         </div>
-      </div>
-
-      {/* 简明实机前置提示 */}
-      <div className="up-prereq-note">
-        前置提示：请在游戏内确认重要从者已锁定；强化素材将按游戏内当前「推荐选择」筛选条件自动投入，满级或突破材料不足时会自动停止。
       </div>
 
       <ServantPickerModal

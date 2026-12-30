@@ -286,7 +286,7 @@ function winTimes(state: FarmingProgressState, count: number, elapsed?: number) 
 
 function phaseFor(name: string): FarmingProgressState['phase'] {
   if (/羁绊换人|调整编队/.test(name)) return 'rotation';
-  if (/仓满整理|整理礼物盒|贩卖种火/.test(name)) return 'inventory';
+  if (/仓满整理|整理礼物盒|(?:贩卖|变还)种火/.test(name)) return 'inventory';
   if (/结算|作战成功/.test(name)) return 'settlement';
   if (/执行原生自动战斗|原生自动战斗入口|战斗主界面已出现/.test(name)) return 'battle';
   if (/执行进本|选择助战|连续出击_继续/.test(name)) return 'preparing';

@@ -18,6 +18,7 @@ import {
   ConnectionPanel,
 } from '@/components';
 import { isSingleInstanceFeatureNav } from '@/utils/featureNavigation';
+import { taskHotkeys } from '@/utils/taskHotkeys';
 import { isAllowedSettingsHotkey } from '@/components/FormControls';
 import type { BadPathType } from '@/components';
 import {
@@ -49,7 +50,7 @@ import { initTelemetry, isTelemetryBlockedByBuild } from '@/services/telemetrySe
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useShallow } from 'zustand/react/shallow';
-// register/unregisterAll 在 useEffect 内动态导入，此处仅声明类型引用
+// register/unregister 在 useEffect 内动态导入，此处仅声明类型引用
 // （动态导入可避免浏览器环境加载失败）
 let _globalShortcutModule: typeof import('@tauri-apps/plugin-global-shortcut') | null = null;
 async function getGlobalShortcut() {
@@ -227,7 +228,7 @@ function AppContent() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [utilityPanel, setUtilityPanel]);
 
-  // 星回自身更新：启动后在后台静默检查并暂存到同步区外，同时持续同步运行态与编队脏态守卫
+  // Armilla 穹仪自身更新：启动后在后台静默检查并暂存到同步区外，同时持续同步运行态与编队脏态守卫
   const hasAnyRunningInstance = useAppStore((state) => state.instances.some((i) => i.isRunning));
   const battleEditorDirty = useAppStore((state) => state.battleEditorDirty);
 
@@ -803,7 +804,7 @@ function AppContent() {
     if (!isTauri()) {
       const localAppearance = loadWebUIAppearance();
       if (localAppearance) {
-        useAppStore.setState({ theme: localAppearance.theme, language: localAppearance.language });
+        useAppStore.setState({ theme: 'light', language: localAppearance.language });
       }
       const localLayout = loadWebUILayout();
       if (localLayout) {
@@ -1231,6 +1232,9 @@ function AppContent() {
   // 屏蔽浏览器默认快捷键 & 应用内快捷键
   const devMode = useAppStore((state) => state.devMode);
 
+  const registeredKeys = useRef(new Set<string>());
+  const shortcutQueue = useRef(Promise.resolve());
+
   // 生成统一的快捷键组合字符串，例如：Ctrl+Shift+F10、Alt+Enter、F10
   function getKeyCombo(e: KeyboardEvent): string {
     const parts: string[] = [];
@@ -1318,35 +1322,18 @@ function AppContent() {
         }
       }
 
-      // 应用内快捷键：开始/结束任务（默认 F10/F11，可在设置中自定义，支持组合键）
-      // 使用自定义事件通知 Toolbar 组件，以复用现有启动/停止逻辑
       if (e.repeat) return;
-      if (shouldIgnoreHotkey(e)) return;
       const combo = getKeyCombo(e);
-      if (!combo) {
-        return;
-      }
-
-      const { hotkeys } = useAppStore.getState();
-      // 全局快捷键开启时跳过本地监听，避免重复触发
-      if (hotkeys?.globalEnabled) return;
-
-      const startKey = hotkeys?.startTasks || 'F10';
-      const stopKey = hotkeys?.stopTasks || 'F11';
-
-      if (isAllowedSettingsHotkey(startKey) && combo === startKey) {
+      const { hotkeys, projectInterface } = useAppStore.getState();
+      const personal = isSingleInstanceFeatureNav(projectInterface);
+      if (shouldIgnoreHotkey(e) && !(personal && combo === 'F10')) return;
+      const binding = taskHotkeys(hotkeys, personal).get(combo);
+      if (binding && isAllowedSettingsHotkey(combo)) {
         e.preventDefault();
-        document.dispatchEvent(
-          new CustomEvent('mxu-start-tasks', { detail: { source: 'hotkey', combo } }),
-        );
-        return;
-      }
-
-      if (isAllowedSettingsHotkey(stopKey) && combo === stopKey) {
-        e.preventDefault();
-        document.dispatchEvent(
-          new CustomEvent('mxu-stop-tasks', { detail: { source: 'hotkey', combo } }),
-        );
+        // Keep a local fallback until the OS has actually accepted the shortcut.
+        if (!registeredKeys.current.has(combo)) {
+          document.dispatchEvent(new CustomEvent(binding.event, { detail: { source: 'hotkey', combo } }));
+        }
         return;
       }
 
@@ -1365,83 +1352,56 @@ function AppContent() {
   const hotkeys = useAppStore((state) => state.hotkeys);
   useEffect(() => {
     const { setGlobalHotkeyError } = useAppStore.getState();
-    if (!hotkeys?.globalEnabled) {
-      setGlobalHotkeyError(null);
-      return;
-    }
-    if (!isTauri()) return; // 浏览器环境不支持全局快捷键
+    const bindings = [...taskHotkeys(hotkeys, singleInstanceNav)].filter(
+      ([combo, binding]) => binding.global && isAllowedSettingsHotkey(combo),
+    );
+    setGlobalHotkeyError(null);
+    if (!isTauri() || !bindings.length) return;
 
-    const startKey = hotkeys.startTasks || 'F10';
-    const stopKey = hotkeys.stopTasks || 'F11';
-    const startAllowed = isAllowedSettingsHotkey(startKey);
-    const stopAllowed = stopKey !== startKey && isAllowedSettingsHotkey(stopKey);
-
-    // Ctrl -> CommandOrControl
-    const toTauriKey = (k: string) => k.replace(/^Ctrl\+/i, 'CommandOrControl+');
-
-    if (!startAllowed && !stopAllowed) {
-      setGlobalHotkeyError(null);
-      return;
-    }
-
-    const GLOBAL_HOTKEY_THROTTLE_MS = 1000;
-    let lastStartTime = 0;
-    const registerKeys = async () => {
-      // 记录正在注册的按键，失败时用于告知用户具体是哪个组合键
-      let registeringKey = startAllowed ? startKey : stopKey;
-      try {
-        const { register } = await getGlobalShortcut();
-        if (startAllowed) {
-          registeringKey = startKey;
-          await register(toTauriKey(startKey), () => {
-            const now = Date.now();
-            if (now - lastStartTime < GLOBAL_HOTKEY_THROTTLE_MS) return;
-            lastStartTime = now;
-            document.dispatchEvent(
-              new CustomEvent('mxu-start-tasks', {
-                detail: { source: 'global-hotkey', combo: startKey },
-              }),
-            );
+    let disposed = false;
+    const keys = registeredKeys.current;
+    const toTauriKey = (key: string) => key.replace(/^Ctrl\+/i, 'CommandOrControl+');
+    // Serialize registration and cleanup across StrictMode remounts and config reloads.
+    shortcutQueue.current = shortcutQueue.current.then(async () => {
+      let lastStartTime = 0;
+      for (const [combo, { event }] of bindings) {
+        if (disposed) return;
+        try {
+          const { register } = await getGlobalShortcut();
+          if (disposed) return;
+          await register(toTauriKey(combo), ({ state }) => {
+            if (disposed || state !== 'Pressed') return;
+            if (event === 'mxu-start-tasks') {
+              const now = Date.now();
+              if (now - lastStartTime < 1000) return;
+              lastStartTime = now;
+            }
+            document.dispatchEvent(new CustomEvent(event, { detail: { source: 'global-hotkey', combo } }));
           });
+          keys.add(combo);
+        } catch (err) {
+          if (disposed) return;
+          const message = err instanceof Error ? err.message : String(err);
+          log.error('注册全局快捷键失败:', combo, err);
+          setGlobalHotkeyError({ combo, conflict: /already registered/i.test(message), message });
+          if (singleInstanceNav && combo === 'F10') {
+            toast.error(i18n.t('settings.hotkeysGlobalRegisterFailed', { combo, error: message }));
+          }
         }
-        if (stopAllowed) {
-          registeringKey = stopKey;
-          await register(toTauriKey(stopKey), () => {
-            document.dispatchEvent(
-              new CustomEvent('mxu-stop-tasks', {
-                detail: { source: 'global-hotkey', combo: stopKey },
-              }),
-            );
-          });
-        }
-        log.info(
-          '全局快捷键已注册:',
-          startAllowed ? startKey : '(skipped)',
-          stopAllowed ? stopKey : '(skipped)',
-        );
-        setGlobalHotkeyError(null);
-      } catch (err) {
-        log.error('注册全局快捷键失败:', err);
-
-        const message = err instanceof Error ? err.message : String(err);
-        let conflict = /already registered/i.test(message);
-        if (!conflict) {
-          conflict = await getGlobalShortcut()
-            .then(({ isRegistered }) => isRegistered(toTauriKey(registeringKey)))
-            .catch(() => false);
-        }
-
-        setGlobalHotkeyError({ combo: registeringKey, conflict, message });
       }
-    };
-
-    registerKeys();
+    });
     return () => {
-      getGlobalShortcut()
-        .then(({ unregisterAll }) => unregisterAll())
-        .catch(() => {});
+      disposed = true;
+      shortcutQueue.current = shortcutQueue.current.then(async () => {
+        if (!keys.size) return;
+        const combos = [...keys].map(toTauriKey);
+        keys.clear();
+        await getGlobalShortcut()
+          .then(({ unregister }) => unregister(combos))
+          .catch((err) => log.warn('注销全局快捷键失败:', err));
+      });
     };
-  }, [hotkeys?.globalEnabled, hotkeys?.startTasks, hotkeys?.stopTasks]);
+  }, [singleInstanceNav, hotkeys.globalEnabled, hotkeys.startTasks, hotkeys.stopTasks]);
 
   // 监听托盘菜单事件（开始/停止任务）
   useEffect(() => {
@@ -1631,7 +1591,7 @@ function AppContent() {
         {/* WebUI 测试版提示横幅 */}
         <WebUIBetaBanner />
 
-        {/* 星回启动说明（首次看过即记住，移除原版入门教学与后续引导） */}
+        {/* Armilla 穹仪启动说明（首次看过即记住，移除原版入门教学与后续引导） */}
         {(compactSingleInstanceShell || projectInterface.welcome) && (
           <Suspense
             fallback={<div className="fixed inset-0 z-50 pointer-events-none" aria-hidden />}

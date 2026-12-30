@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Asterloop",
+  "productName": "Armilla",
   "version": "1.7.0",
   "identifier": "com.asterloop.mxu",
   "build": {

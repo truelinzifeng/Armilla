@@ -149,7 +149,7 @@ export function LotteryPage({ embedded = false }: LotteryPageProps) {
     const ro = new ResizeObserver(updateScale);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [task?.id]);
 
   if (!instance || !task) {
     return (

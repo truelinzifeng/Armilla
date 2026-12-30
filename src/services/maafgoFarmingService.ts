@@ -80,7 +80,7 @@ export type FinalePointMode = '已知点位' | '手动填写';
 export type FinaleStartLocation = 'support_or_team' | 'map_or_home';
 
 export interface FinaleInventoryState {
-  /** 是否在终章满仓时自动出售种火（仅当上游为 sell 且非旧预设强化模式时为 true） */
+  /** 是否在终章满仓时自动变还种火（仅当上游为 sell 且非旧预设强化模式时为 true） */
   fullBoxSellEnabled: boolean;
   /** 若原终章配置处于 enhance / enhance_then_sell，提示并由个人模式收敛为关闭 */
   legacyEnhanceModePresent: boolean;
@@ -90,7 +90,7 @@ export interface FinaleInventoryState {
   sell5: boolean;
   /** 旧配置中存在未在本界面确认过的 sell5=true，首次读取不自动继承 */
   sell5LegacyUnconfirmed: boolean;
-  /** QP 满时是否继续贩卖（默认 false = 停止贩卖） */
+  /** QP 满时是否继续变还（默认 false = 停止变还） */
   qpFullContinue: boolean;
   /** 启动位置：已在助战/编队页直接开打，或从主界面/终章地图自动选关 */
   startLocation: FinaleStartLocation;
@@ -1183,14 +1183,14 @@ export function formatFinaleReturnTarget(finaleState: FinaleInventoryState): str
 }
 
 export function formatFinaleSellScope(finaleState: FinaleInventoryState): string {
-  if (!finaleState.fullBoxSellEnabled) return '满仓停止任务（不自动出售）';
+  if (!finaleState.fullBoxSellEnabled) return '满仓停止任务（不自动变还）';
   const stars: string[] = [];
   if (finaleState.sell3) stars.push('3★');
   if (finaleState.sell4) stars.push('4★');
   if (finaleState.sell5) stars.push('5★');
   const starText = stars.length > 0 ? `${stars.join(' + ')} 种火` : '未勾选星级';
   const qpText = finaleState.qpFullContinue ? 'QP 满继续' : 'QP 满停止';
-  return `仅售 ${starText}（保留从者/礼装/锁定卡，${qpText}）`;
+  return `仅变还 ${starText}（保留从者/礼装/锁定卡，${qpText}）`;
 }
 
 export function supportsFinaleFullBoxRecovery(projectInterface: ProjectInterface | null | undefined): boolean {
@@ -1327,15 +1327,15 @@ export function validateFarmingState(
   if (extra?.mode === 'finale' && extra.finaleState) {
     if (extra.finaleState.fullBoxSellEnabled) {
       if (extra.supportsFinaleInventory === false) {
-        return '当前业务资源包版本不支持「柱子战满仓出售种火」（需 MaaFgo v2.0.62+，推荐 v2.0.66），请关闭该开关或升级资源包';
+        return '当前业务资源包版本不支持「柱子战满仓变还种火」（需 MaaFgo v2.0.62+，推荐 v2.0.66），请关闭该开关或升级资源包';
       }
       if (!extra.finaleState.sell3 && !extra.finaleState.sell4 && !extra.finaleState.sell5) {
-        return '已开启「满仓时出售种火」，请至少勾选 3★、4★ 或 5★ 中任一星级';
+        return '已开启「满仓变还种火」，请至少勾选 3★、4★ 或 5★ 中任一星级';
       }
     }
     if (extra.finaleState.needsTargetSelection) {
       const targetReason = extra.finaleState.fullBoxSellEnabled
-        ? '卖完返回原关'
+        ? '变还后返回原关'
         : '从主界面/地图启动';
       if (extra.finaleState.pointMode === '已知点位' && !extra.finaleState.knownPoint) {
         return `当前需要${targetReason}，请先选择终章「已知点位」`;
@@ -1392,7 +1392,7 @@ export function formatSchemeMeta(scheme: BattleSchemeSummary): string {
     parts.push(`${totalMembers} 人`);
   }
   if (scheme.hasSupport) {
-    parts.push(scheme.supportIsGrand ? '冠位助战' : '好友助战');
+    parts.push('助战');
   }
   return parts.join(' · ') || '空编队';
 }
@@ -1467,7 +1467,7 @@ export function buildFarmingSubmissionPlan(params: {
       finaleStartLocation,
       projectInterface,
     );
-    // 柱子战固定走原生自动战斗；关闭出售时清空星级覆盖，开启出售时严格按本次明确选择的 3★/4★/5★ 集合下发
+    // 柱子战固定走原生自动战斗；关闭变还时清空星级覆盖，开启变还时严格按本次明确选择的 3★/4★/5★ 集合下发
     preparedTask = {
       ...preparedTask,
       optionValues: {
@@ -1560,11 +1560,11 @@ export function buildFarmingSubmissionPlan(params: {
   const effectiveBondTenPlusText = (() => {
     if (policy.tenPlusAction === 'none') return '仅留图';
     if (policy.tenPlusAction === 'flame') {
-      return `自动留图 + 喂 1 个普通梦火（${formatBondRotationSlots(policy.tenPlusSlots)} · 10–14 级新满绊，不自动改换人）`;
+      return `自动留图后喂 1 个普通梦火（${formatBondRotationSlots(policy.tenPlusSlots)} · 10–14 级新满绊，不自动改换人）`;
     }
     if (policy.tenPlusAction === 'rotate') {
       const srcLabel = policy.rotationSource === 'inherit' ? '沿用方案' : '自定义名单';
-      return `自动留图 + 换人（${srcLabel} · ${formatBondRotationSlots(policy.tenPlusSlots)} · 达到当前羁绊上限）`;
+      return `自动留图后换人（${srcLabel} · ${formatBondRotationSlots(policy.tenPlusSlots)} · 达到当前羁绊上限）`;
     }
     return `自动留图后停止（${formatBondRotationSlots(policy.tenPlusSlots)}）`;
   })();

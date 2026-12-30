@@ -1,4 +1,4 @@
-name: Build Windows x64 Portable (Asterloop)
+name: Build Windows x64 Portable (Armilla)
 
 on:
   push:
@@ -42,7 +42,7 @@ jobs:
             $tag = "v1.7.0"
           }
           echo "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          Write-Host "Resolved Asterloop release label: $tag"
+          Write-Host "Resolved Armilla release label: $tag"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -62,7 +62,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: "src-tauri -> target"
-          shared-key: "asterloop-win-x64"
+          shared-key: "armilla-win-x64"
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -70,23 +70,22 @@ jobs:
       - name: Typecheck & run TypeScript unit tests
         run: |
           npx tsc --noEmit
-          npx tsx --test tests/farmingProgressPipe.test.ts tests/accountLibrary.test.ts tests/singleInstanceFeatureNav.test.ts
-          if ($LASTEXITCODE -ne 0) { throw "Account library or navigation tests failed" }
-          npx tsx --test tests/round5FinaleNavGameData.test.ts
-          npx tsx --test tests/v130BondCounterUpdater.test.ts
-          npx tsx --test tests/v130FaultAlertAndPolicy.test.ts
+          if ($LASTEXITCODE -ne 0) { throw "TypeScript typecheck failed" }
+          pnpm test
+          if ($LASTEXITCODE -ne 0) { throw "TypeScript unit tests failed" }
 
-      - name: Build Asterloop Windows x64 Release executable
+      - name: Build Armilla Windows x64 Release executable
         run: pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc
 
-      - name: Verify compiled Asterloop.exe metadata
+      - name: Verify compiled Armilla.exe metadata
         shell: pwsh
         run: |
-          $exe = "src-tauri/target/x86_64-pc-windows-msvc/release/Asterloop.exe"
+          $exe = "src-tauri/target/x86_64-pc-windows-msvc/release/Armilla.exe"
           if (-not (Test-Path $exe)) { throw "Missing compiled $exe" }
           $item = Get-Item $exe
           Write-Host "Compiled: $($item.FullName) ($($item.Length) bytes)"
           $item.VersionInfo | Format-List ProductName, FileVersion, FileDescription, OriginalFilename
+          if ($item.VersionInfo.ProductName -ne "Armilla") { throw "Unexpected executable product name" }
 
       - name: Download upstream MaaFgo v2.0.66 Windows x64 runtime package
         shell: pwsh
@@ -98,11 +97,11 @@ jobs:
           $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           Write-Host "Upstream asset downloaded: $((Get-Item $zipPath).Length) bytes, SHA256=$hash"
 
-      - name: Assemble clean Asterloop Windows x64 portable directory
+      - name: Assemble clean Armilla Windows x64 portable directory
         shell: pwsh
         run: |
           $extractDir = "staging/upstream-extract"
-          $outDir = "staging/portable/Asterloop"
+          $outDir = "staging/portable/Armilla"
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
@@ -118,8 +117,8 @@ jobs:
           Write-Host "Upstream extracted root: $srcRoot"
           Copy-Item -Path (Join-Path $srcRoot "*") -Destination $outDir -Recurse -Force
 
-          # Remove upstream executable/pdb/external dist so Asterloop.exe + embedded frontend is the sole entry
-          $removeList = @("mxu.exe", "MXU.exe", "MaaFgo.exe", "mxu.pdb", "MXU.pdb", "dist")
+          # Remove upstream executable/pdb/external dist so Armilla.exe + embedded frontend is the sole entry
+          $removeList = @("mxu.exe", "MXU.exe", "MaaFgo.exe", "Asterloop.exe", "Asterloop.ico", "mxu.pdb", "MXU.pdb", "dist")
           foreach ($item in $removeList) {
             $p = Join-Path $outDir $item
             if (Test-Path $p) {
@@ -137,10 +136,10 @@ jobs:
             }
           }
 
-          # Install freshly compiled Asterloop.exe, local agent patches & documentation
-          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/Asterloop.exe" -Destination $outDir -Force
+          # Install freshly compiled Armilla.exe, local agent patches & documentation
+          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/Armilla.exe" -Destination $outDir -Force
           if (Test-Path "agent-patches") {
-            Write-Host "Applying local Asterloop agent-patches overlay..."
+            Write-Host "Applying local Armilla agent-patches overlay..."
             Copy-Item -Path "agent-patches/*" -Destination $outDir -Recurse -Force
             $pyExe = Join-Path $outDir "python\python.exe"
             if (Test-Path $pyExe) {
@@ -149,7 +148,7 @@ jobs:
                 $rel = $f.FullName.Substring((Resolve-Path "agent-patches").Path.Length + 1)
                 $targetPy = Join-Path $outDir $rel
                 Write-Host "Syntax-checking patched agent file: $rel"
-                & $pyExe -X "pycache_prefix=$env:RUNNER_TEMP/asterloop-pyc" -m py_compile $targetPy
+                & $pyExe -X "pycache_prefix=$env:RUNNER_TEMP/armilla-pyc" -m py_compile $targetPy
                 if ($LASTEXITCODE -ne 0) { throw "py_compile failed for $rel" }
               }
             }
@@ -163,13 +162,16 @@ jobs:
           Copy-Item "LICENSE" -Destination $outDir -Force
           Copy-Item "NOTICE.md" -Destination $outDir -Force
           Copy-Item "README.md" -Destination $outDir -Force
-          Copy-Item "assets/Asterloop.ico" -Destination $outDir -Force
+          if ((Get-FileHash "assets/Armilla.ico").Hash -ne (Get-FileHash "src-tauri/icons/icon.ico").Hash) {
+            throw "Portable icon differs from the Tauri icon"
+          }
+          Copy-Item "assets/Armilla.ico" -Destination $outDir -Force
 
-          Write-Host "=== Assembled Asterloop portable root ==="
+          Write-Host "=== Assembled Armilla portable root ==="
           Get-ChildItem -Path $outDir | Format-Table Name, Length, Mode
 
           # Verify essential upstream runtime directories exist
-          foreach ($req in @("Asterloop.exe", "interface.json", "agent", "resource", "tasks", "options", "web")) {
+          foreach ($req in @("Armilla.exe", "Armilla.ico", "interface.json", "agent", "resource", "tasks", "options", "web")) {
             if (-not (Test-Path (Join-Path $outDir $req))) {
               throw "Missing required portable item: $req"
             }
@@ -182,9 +184,9 @@ jobs:
           $releaseDir = "staging/release"
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
-          $zipName = "Asterloop-$tag-win-x86_64-portable.zip"
+          $zipName = "Armilla-$tag-win-x86_64-portable.zip"
           $zipPath = Join-Path $releaseDir $zipName
-          # Use .NET ZipFile (fast, preserves directory root 'Asterloop/')
+          # Use .NET ZipFile (fast, preserves directory root 'Armilla/')
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           [System.IO.Compression.ZipFile]::CreateFromDirectory(
             (Resolve-Path "staging/portable").Path,
@@ -194,13 +196,13 @@ jobs:
           )
 
           $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $exeHash = (Get-FileHash "staging/portable/Asterloop/Asterloop.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $ifaceHash = (Get-FileHash "staging/portable/Asterloop/interface.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash "staging/portable/Armilla/Armilla.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $ifaceHash = (Get-FileHash "staging/portable/Armilla/interface.json" -Algorithm SHA256).Hash.ToLowerInvariant()
 
           @(
             "$zipHash  $zipName"
-            "$exeHash  Asterloop/Asterloop.exe"
-            "$ifaceHash  Asterloop/interface.json"
+            "$exeHash  Armilla/Armilla.exe"
+            "$ifaceHash  Armilla/interface.json"
           ) | Out-File -FilePath (Join-Path $releaseDir "SHA256SUMS.txt") -Encoding ascii
 
           Get-Content (Join-Path $releaseDir "SHA256SUMS.txt")
@@ -214,10 +216,10 @@ jobs:
           $tag = "${{ steps.ver.outputs.tag }}"
           $ver = $tag.TrimStart("v", "V")
           $releaseDir = "staging/release"
-          $zipName = "Asterloop-$tag-win-x86_64-portable.zip"
+          $zipName = "Armilla-$tag-win-x86_64-portable.zip"
           $zipPath = Join-Path $releaseDir $zipName
           $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          $exeHash = (Get-FileHash "staging/portable/Asterloop/Asterloop.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $exeHash = (Get-FileHash "staging/portable/Armilla/Armilla.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipSize = (Get-Item $zipPath).Length
 
           node -e '
@@ -251,20 +253,20 @@ jobs:
               throw new Error("Self-verification of Ed25519 signature failed");
             }
             const outDir = process.argv[6];
-            fs.writeFileSync(path.join(outDir, "asterloop-release-manifest.json"), manifestBytes);
-            fs.writeFileSync(path.join(outDir, "asterloop-release-manifest.json.sig"), sig.toString("base64") + "\n", "utf8");
-            console.log("Signed asterloop-release-manifest.json OK for version", manifest.version);
+            fs.writeFileSync(path.join(outDir, "armilla-release-manifest.json"), manifestBytes);
+            fs.writeFileSync(path.join(outDir, "armilla-release-manifest.json.sig"), sig.toString("base64") + "\n", "utf8");
+            console.log("Signed armilla-release-manifest.json OK for version", manifest.version);
           ' "$ver" "$zipName" "$zipHash" "$zipSize" "$exeHash" "$releaseDir"
 
       - name: Run Windows smoke test & isolated portable updater test
         shell: pwsh
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
-          $zipPath = (Resolve-Path "staging/release/Asterloop-$tag-win-x86_64-portable.zip").Path
+          $zipPath = (Resolve-Path "staging/release/Armilla-$tag-win-x86_64-portable.zip").Path
           $smokeRoot = "staging/smoke-extract"
           New-Item -ItemType Directory -Force -Path $smokeRoot | Out-Null
           Expand-Archive -Path $zipPath -DestinationPath $smokeRoot -Force
-          $appDir = Join-Path (Resolve-Path $smokeRoot).Path "Asterloop"
+          $appDir = Join-Path (Resolve-Path $smokeRoot).Path "Armilla"
           if (!(Test-Path "$appDir/tools/capture/start.cmd")) { throw "Missing local capture launcher" }
           [void][scriptblock]::Create((Get-Content "$appDir/tools/capture/collect.ps1" -Raw))
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/windows_smoke_check.ps1 -AppDir $appDir -ReportPath "staging/release/windows-smoke-report.json"
@@ -277,11 +279,12 @@ jobs:
 
           # Test ACTUAL exit-updater script (src-tauri/scripts/apply_asterloop_update.ps1) — ZERO duplicated mock logic!
           $realExitScript = (Resolve-Path "src-tauri/scripts/apply_asterloop_update.ps1").Path
-          $manifestObj = Get-Content "staging/release/asterloop-release-manifest.json" -Raw | ConvertFrom-Json
+          $manifestObj = Get-Content "staging/release/armilla-release-manifest.json" -Raw | ConvertFrom-Json
 
           function New-MockOldApp([string]$dir) {
             if (Test-Path $dir) { Remove-Item -Path $dir -Recurse -Force }
             New-Item -ItemType Directory -Force -Path (Join-Path $dir "config\Battle"), (Join-Path $dir "config\BattleEditor\drafts"), (Join-Path $dir "debug\screencap"), (Join-Path $dir "agent\custom") | Out-Null
+            Set-Content -Path (Join-Path $dir "Asterloop.ico") -Value "OLD_ICON_STUB" -Encoding ascii
             Set-Content -Path (Join-Path $dir "Asterloop.exe") -Value "OLD_EXE_STUB" -Encoding ascii
             Set-Content -Path (Join-Path $dir "agent\custom\mxu_bond_rotation.py") -Value "# old" -Encoding utf8
             Set-Content -Path (Join-Path $dir "config\mxu-MaaFgo.json") -Value '{"keep":"user-config"}' -Encoding utf8
@@ -289,6 +292,13 @@ jobs:
             Set-Content -Path (Join-Path $dir "config\BattleEditor\drafts\d1.json") -Value '{"draft":1}' -Encoding utf8
             Set-Content -Path (Join-Path $dir "debug\screencap\hit.png") -Value "PNG" -Encoding ascii
             Set-Content -Path (Join-Path $dir ".stignore") -Value "/cache" -Encoding ascii
+          }
+
+          function Assert-OldApp([string]$dir) {
+            if ((Get-Content (Join-Path $dir "Asterloop.exe") -Raw).Trim() -ne "OLD_EXE_STUB") { throw "Lost old executable in $dir" }
+            if ((Get-Content (Join-Path $dir "Asterloop.ico") -Raw).Trim() -ne "OLD_ICON_STUB") { throw "Lost old icon in $dir" }
+            if ((Test-Path "$dir/Armilla.exe") -or (Test-Path "$dir/Armilla.ico")) { throw "Partial upgrade left in $dir" }
+            if ((Get-Content (Join-Path $dir "config\mxu-MaaFgo.json") -Raw).Trim() -ne '{"keep":"user-config"}') { throw "Lost user config in $dir" }
           }
 
           # Scenario A: Simulate RELAUNCH FAILURE after commit -> new exe + user config MUST remain intact (never deleted!)
@@ -310,12 +320,14 @@ jobs:
             -ResultFile $resultA `
             -Relaunch 1 `
             -WaitIterations 2 `
-            -RelaunchExe "C:\nonexistent-asterloop-dir\missing_relaunch.exe"
+            -RelaunchExe "$isoWorkA/missing_relaunch.exe"
           $resA = Get-Content $resultA -Raw | ConvertFrom-Json
           if ($resA.status -ne "applied_relaunch_failed") { throw "Scenario A expected applied_relaunch_failed, got $($resA.status): $($resA.message)" }
-          $updatedExeSha = (Get-FileHash (Join-Path $isoAppA "Asterloop.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($updatedExeSha -ne $manifestObj.exeSha256) { throw "Scenario A: new Asterloop.exe missing or SHA mismatch after relaunch failure!" }
-          if (Test-Path (Join-Path $isoAppA "Asterloop")) { throw "Scenario A: nested Asterloop dir found!" }
+          $updatedExeSha = (Get-FileHash (Join-Path $isoAppA "Armilla.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($updatedExeSha -ne $manifestObj.exeSha256) { throw "Scenario A: new Armilla.exe missing or SHA mismatch after relaunch failure!" }
+          if ((Get-FileHash "$isoAppA/Armilla.ico").Hash -ne (Get-FileHash "assets/Armilla.ico").Hash) { throw "Scenario A: wrong new icon" }
+          if ((Test-Path "$isoAppA/Asterloop.exe") -or (Test-Path "$isoAppA/Asterloop.ico")) { throw "Scenario A: old executable or icon left behind" }
+          if (Test-Path (Join-Path $isoAppA "Armilla")) { throw "Scenario A: nested Armilla dir found!" }
           if ((Get-Content (Join-Path $isoAppA "config\mxu-MaaFgo.json") -Raw).Trim() -ne '{"keep":"user-config"}') { throw "Scenario A: user config lost!" }
           if (-not (Test-Path (Join-Path $isoAppA "config\Battle\keep-team.json"))) { throw "Scenario A: battle scheme lost!" }
           if (-not (Test-Path (Join-Path $isoAppA "config\BattleEditor\drafts\d1.json"))) { throw "Scenario A: draft lost!" }
@@ -344,8 +356,7 @@ jobs:
             -WaitIterations 2
           $resB = Get-Content $resultB -Raw | ConvertFrom-Json
           if ($resB.status -ne "rolled_back") { throw "Scenario B expected rolled_back, got $($resB.status): $($resB.message)" }
-          if ((Get-Content (Join-Path $isoAppB "Asterloop.exe") -Raw).Trim() -ne "OLD_EXE_STUB") { throw "Scenario B: old Asterloop.exe not restored!" }
-          if ((Get-Content (Join-Path $isoAppB "config\mxu-MaaFgo.json") -Raw).Trim() -ne '{"keep":"user-config"}') { throw "Scenario B: user config lost!" }
+          Assert-OldApp $isoAppB
           Write-Host "[UpdaterSmoke-B] Real exit script rollback verified: status=$($resB.status), old exe restored, user config preserved!"
 
           # Scenario C: Simulate old process still running after wait timeout -> MUST abort cleanly without replacing!
@@ -369,18 +380,36 @@ jobs:
             -WaitIterations 2
           $resC = Get-Content $resultC -Raw | ConvertFrom-Json
           if ($resC.status -ne "aborted") { throw "Scenario C expected aborted, got $($resC.status): $($resC.message)" }
-          if ((Get-Content (Join-Path $isoAppC "Asterloop.exe") -Raw).Trim() -ne "OLD_EXE_STUB") { throw "Scenario C: old exe was unexpectedly modified!" }
+          Assert-OldApp $isoAppC
           Write-Host "[UpdaterSmoke-C] Real exit script wait-timeout abort verified: status=$($resC.status), old exe untouched!"
+
+          # Scenario D: Syncthing already installed this binary. Skip without opening the ZIP.
+          $resultD = Join-Path $isoWorkA "skip.json"
+          Set-Content -Path $stagedA -Value '{"staged":true}' -Encoding utf8
+          pwsh -NoProfile -ExecutionPolicy Bypass -File $realExitScript `
+            -ParentPid 999999 `
+            -AppDir $isoAppA `
+            -ZipPath "$isoWorkA/unused.zip" `
+            -ExpectedExeSha $manifestObj.exeSha256 `
+            -TargetVersion $manifestObj.version `
+            -WorkRoot $isoWorkA `
+            -StagedFile $stagedA `
+            -ResultFile $resultD `
+            -Relaunch 0 `
+            -WaitIterations 2
+          $resD = Get-Content $resultD -Raw | ConvertFrom-Json
+          if ($resD.status -ne "skipped" -or (Test-Path $stagedA)) { throw "Scenario D: identical Armilla.exe was not skipped" }
+          Write-Host "[UpdaterSmoke-D] Identical Armilla.exe skipped"
 
       - name: Upload Windows portable release & smoke artifacts
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Asterloop-win-x86_64-${{ steps.ver.outputs.tag }}
+          name: Armilla-win-x86_64-${{ steps.ver.outputs.tag }}
           path: |
-            staging/release/Asterloop-*-win-x86_64-portable.zip
+            staging/release/Armilla-*-win-x86_64-portable.zip
             staging/release/SHA256SUMS.txt
-            staging/release/asterloop-release-manifest.json
-            staging/release/asterloop-release-manifest.json.sig
+            staging/release/armilla-release-manifest.json
+            staging/release/armilla-release-manifest.json.sig
             staging/release/windows-smoke-report.json
           if-no-files-found: error

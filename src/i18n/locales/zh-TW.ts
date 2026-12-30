@@ -67,13 +67,7 @@ export default {
     general: '一般',
     taskSettings: '任務設定',
     taskSettingsEmpty: '目前沒有可顯示的設定項',
-    language: '語言',
-    languageSystem: '系統',
-    theme: '主題',
-    themeLight: '淺色',
-    themeDark: '深色',
     accentColor: '強調色',
-    themeSystem: '系統',
     showOptionPreview: '顯示選項預覽',
     showOptionPreviewHint: '在任務列表中顯示選項的快捷預覽資訊',
     openLogDir: '開啟日誌目錄',
@@ -156,7 +150,7 @@ export default {
       inputLabel: '目標時間',
     },
     launch: {
-      label: '▶️ 自定義程式',
+      label: '自定義程式',
       optionLabel: '程式設定',
       programLabel: '程式路徑',
       programPlaceholder: '輸入程式路徑或點擊右側瀏覽...',
@@ -320,7 +314,7 @@ export default {
   },
 
   action: {
-    preAction: '▶️ 前置程式',
+    preAction: '前置程式',
     program: '程式路徑',
     programPlaceholder: '輸入程式路徑或點擊右側瀏覽...',
     args: '附加參數',

@@ -657,7 +657,7 @@ export function ServantPickerModal({
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 text-[11.5px] text-text-muted">
                         {item.rarity !== undefined && (
-                          <span className="text-amber-600 dark:text-amber-400 font-medium">
+                          <span className="text-amber-600 font-medium">
                             {item.rarity}★
                           </span>
                         )}

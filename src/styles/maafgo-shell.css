@@ -1,7 +1,6 @@
 /* ============================================================================
  * Armilla 穹仪 · 样式入口与既有工作台兼容层
  * 严格加载顺序：armilla-theme-tokens.css -> armilla-layout.css -> armilla-theme-layer.css
- * 已清除旧深色模式（html.dark / .dark）与旧 210px 左侧竖栏样式残留。
  * ============================================================================ */
 @import './armilla-theme-tokens.css';
 @import './armilla-layout.css';

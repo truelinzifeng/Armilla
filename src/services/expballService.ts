@@ -100,8 +100,12 @@ export interface ExpballKeepCard extends BattleCatalogItem {
   icon?: string;
 }
 
-function keepCases(pi: ProjectInterface | null | undefined, kind: ExpballKeepTarget['kind']) {
-  const def = pi?.option?.[`搓丸子-保留目标1-${kind === 'servant' ? '从者' : '礼装'}`];
+function keepCases(
+  pi: ProjectInterface | null | undefined,
+  kind: ExpballKeepTarget['kind'],
+  slot = 1,
+) {
+  const def = pi?.option?.[`搓丸子-保留目标${slot}-${kind === 'servant' ? '从者' : '礼装'}`];
   return def && 'cases' in def ? (def.cases ?? []) : [];
 }
 
@@ -165,12 +169,12 @@ export function validateExpballKeepTargets(
   if (stopWhenAllMet && (!targets.length || targets.some((t) => t.mode === 'all'))) {
     return '目标全部满足停止需要至少一个计数目标，不能与全部保留同时使用。';
   }
-  for (const t of targets) {
+  for (const [index, t] of targets.entries()) {
     if (
       (t.kind !== 'servant' && t.kind !== 'equip') ||
       !Number.isSafeInteger(t.id) ||
       t.id < 1 ||
-      (pi !== undefined && !keepCases(pi, t.kind).some((c) => c.name === String(t.id)))
+      !keepCases(pi, t.kind, index + 1).some((c) => c.name === String(t.id))
     )
       return '请选择上游保留名单中的从者或礼装。';
     if (
@@ -213,7 +217,7 @@ export function validateExpballWire(
   if (attach.levelup || attach.mode === 'test_servant')
     return '搓丸子禁止自动喂从者和测试从者选择，请使用独立的强化从者。';
   for (const [field, locked] of Object.entries(EXPBALL_GUARDS)) {
-    if (field in attach && attach[field] !== locked)
+    if (attach[field] !== locked)
       return '搓丸子运行参数与工作台固定设置不一致。';
   }
   const active =
@@ -227,7 +231,7 @@ export function validateExpballWire(
     pi ?? null,
   );
   if (error) return error;
-  if (Boolean(attach.stop_targets) !== stop) return '保留对象的停止条件与配置不一致。';
+  if ((attach.stop_targets ?? false) !== stop) return '保留对象的停止条件与配置不一致。';
   for (const i of slots) {
     const t = active ? readSlot(values, i) : null;
     const prefix = `target_${i}_`;
@@ -235,7 +239,8 @@ export function validateExpballWire(
     if (
       kind !== (t?.kind ?? 'none') ||
       (t &&
-        (attach.draw_fp !== true ||
+        (!keepCases(pi, t.kind, i).some((c) => c.name === String(t.id)) ||
+          attach.draw_fp !== true ||
           Number(attach.draw_batch ?? 10) !== 10 ||
           String(attach[prefix + 'id']) !== String(t.id) ||
           attach[prefix + 'mode'] !== t.mode ||

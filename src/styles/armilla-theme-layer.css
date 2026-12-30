@@ -2,7 +2,7 @@
  * Armilla 穹仪 · 独立隔离视觉主题皮肤层（阶段五终版 · React 工程语义化版）
  * 加载顺序：armilla-theme-tokens.css -> armilla-layout.css -> armilla-theme-layer.css
  *
- * Wave 3 对接语义化选择器契约（已全部清除原型 .stage/.win 与 10 个 #id）：
+ * Wave 3 对接语义化选择器契约：
  *   1. 后勤整理作用域（全页哥伦比亚皇家祖母绿）:  [data-armilla-scope="batch"]
  *   2. 周回刷取作用域（运行期双翼半透磨砂）:       [data-armilla-scope="farming"]（运行态附加 .is-running）
  *   3. 占星茶壶粉晶开关（底座 + 确认弹窗）:        .switch.armilla-sw--rose

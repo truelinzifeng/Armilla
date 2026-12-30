@@ -18,7 +18,6 @@ const logger = createLogger('Theme');
 
 // 静态导入所有主题预设（Vite 需要静态导入才能正确打包）
 import lightTheme from './presets/light.json';
-import darkTheme from './presets/dark.json';
 import emeraldAccent from './presets/accents/emerald.json';
 import lavaAccent from './presets/accents/lava.json';
 import titaniumAccent from './presets/accents/titanium.json';
@@ -32,7 +31,6 @@ import pearlAccent from './presets/accents/pearl.json';
 /** 模式主题映射 */
 const modeThemes: Record<ThemeMode, ModeTheme> = {
   light: lightTheme as ModeTheme,
-  dark: darkTheme as ModeTheme,
 };
 
 /** 强调色主题映射（内置预设） */
@@ -75,7 +73,7 @@ let currentAccent: AccentColor = 'deepsea';
 /**
  * 将主题配置应用到 CSS 变量
  */
-function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean): void {
+function applyCSSVariables(mode: ModeTheme, accent: AccentTheme): void {
   const root = document.documentElement;
 
   // 背景色
@@ -100,10 +98,10 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
   root.style.setProperty('--shadow-md', mode.shadow.md);
   root.style.setProperty('--shadow-lg', mode.shadow.lg);
 
-  // 强调色（根据模式选择浅色或深色背景）
+  // 强调色
   root.style.setProperty('--color-accent', accent.default);
   root.style.setProperty('--color-accent-hover', accent.hover);
-  root.style.setProperty('--color-accent-light', isDark ? accent.lightDark : accent.light);
+  root.style.setProperty('--color-accent-light', accent.light);
 
   // 语义色
   // success 和 info 使用强调色，让 UI 更统一
@@ -115,7 +113,7 @@ function applyCSSVariables(mode: ModeTheme, accent: AccentTheme, isDark: boolean
 
 /**
  * 应用主题
- * @param mode 主题模式 (light/dark)
+ * @param _mode 兼容旧配置
  * @param accent 强调色名称
  */
 export function applyTheme(_mode: ThemeMode, accent: AccentColor): void {
@@ -145,7 +143,7 @@ export function applyTheme(_mode: ThemeMode, accent: AccentColor): void {
   root.setAttribute?.('data-theme', 'light');
 
   // 应用 CSS 变量
-  applyCSSVariables(modeTheme, accentTheme, false);
+  applyCSSVariables(modeTheme, accentTheme);
 }
 
 /**
@@ -239,7 +237,7 @@ export function getModeTheme(mode: ThemeMode): ModeTheme | undefined {
 /**
  * Armilla 穹仪永久锁定极净白画廊浅色版
  */
-export function resolveThemeMode(_theme: ThemeMode | 'system'): ThemeMode {
+export function resolveThemeMode(_theme: ThemeMode | 'dark' | 'system'): ThemeMode {
   return 'light';
 }
 

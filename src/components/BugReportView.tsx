@@ -130,7 +130,7 @@ export function BugReportView() {
       {/* 顶部工具栏：打开日志文件夹 & 导出本次故障 */}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[11.5px] text-text-muted truncate" title={snapshot?.logFilePath || ''}>
-          独立故障日志：<code>Asterloop-bug.log</code>（清普通日志/升级不删除）
+          独立故障日志：<code>Armilla-bug.log</code>（清普通日志/升级不删除）
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
           <button

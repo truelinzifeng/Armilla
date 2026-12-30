@@ -1,8 +1,8 @@
-# 星回 Asterloop 工程手册（ENGINEERING.md）
+# Armilla 穹仪 工程手册（ENGINEERING.md）
 
 > 适用范围：供后续实机缺陷排查、局部功能修正与纯视觉/主题优化的新会话或维护者快速定位代码入口与工程边界。
 >
-> - **当前代码基线**：`Asterloop` 仓库 `main` 分支（正式发布标签 `v1.3.0`，在前序 `v1.3.0-rc.1` / `1219a07` 基础上完成独立居中故障弹窗与 Windows 任务栏红标、满仓回主界面安全恢复、羁绊换人性能优化与分段诊断）
+> - **历史基线**：`truelinzifeng/Armilla` 仓库 `main` 分支（正式发布标签 `v1.3.0`，在前序 `v1.3.0-rc.1` / `1219a07` 基础上完成独立居中故障弹窗与 Windows 任务栏红标、满仓回主界面安全恢复、羁绊换人性能优化与分段诊断）
 > - **上游业务基线**：`MaaFgo v2.0.66`（严禁自动跟随上游覆盖程序或资源，通知铃铛内保持只读）
 > - **桌面壳基线**：Tauri v2（Rust）+ React 19 + TypeScript + Vite 7 + Zustand（单实例个人工作台模式）
 
@@ -25,12 +25,12 @@
 | `src/components/settings/DebugSection.tsx` | 设置页调试区轻量「导出最近故障」操作（不新增日志页面） | `DebugSection`、`settings-export-latest-bug-btn` |
 | `src/services/maafgoFarmingService.ts` | 刷取与柱子战状态读取、校验、提交计划生成、编队方案读写与「打开截图文件夹」 | `readFarmingState`、`validateFarmingState`、`buildFarmingSubmissionPlan`、`openScreencapDir` |
 | `src/services/bugReportService.ts` | 故障诊断前后端同步、未读计数订阅、单次中文提醒与写入失败警告 | `subscribeBugReportState`、`markBugIncidentRead`、`exportBugIncident` |
-| `src/services/asterloopUpdateService.ts` | 星回自身 GitHub Release 更新检查与退出更新触发（独立于 MaaFgo 只读公告） | `checkAsterloopUpdate`、`requestAsterloopRelaunchUpdate` |
+| `src/services/asterloopUpdateService.ts` | Armilla 自身 GitHub Release 更新检查与退出更新触发（独立于 MaaFgo 只读公告） | `checkAsterloopUpdate`、`requestAsterloopRelaunchUpdate` |
 | `src/utils/supportSearchPolicy.ts` | 个人模式安全净化、统一羁绊策略解析、出站 `pipeline_override` 深合并与拦截校验 | `sanitizeTaskForPersonalMode`、`resolveUnifiedBondPolicy`、`applyPersonalModePipelineGuards`、`validatePersonalModeTaskSafety` |
 | `src/utils/farmingProgressTracker.ts` | 底栏完成场数追踪（消费执行端权威进度回调，免疫子 `task_id` 失配） | `beginFarmingProgressRun`、`applyFarmingProgressCallback` |
 | `src/stores/helpers.ts` | 选项持久化清洗与本地扩展键白名单（保护 6 个星回扩展选项跨重载不丢失） | `sanitizeOptionValue`、`LOCAL_EXTENSION_*` |
 | `src-tauri/src/commands/maa_core.rs` | MaaFramework `Tasker` 生命周期、提交任务、停止任务、Sink 回调分发 | `run_task_impl`、`stop_task_impl`、`handle_task_callback` |
-| `src-tauri/src/commands/bug_report.rs` | 独立故障日志 `Asterloop-bug.log` 写入与轮换、崩溃恢复、满仓/羁绊分段耗时、原始失败节点保留、诚实取帧状态、疑似停滞与原地打转监测、隐私脱敏与导出 | `init_on_startup`、`on_task_posted`、`on_maa_event`、`on_manual_stop_requested`、`export_incident_impl` |
+| `src-tauri/src/commands/bug_report.rs` | 独立故障日志 `Armilla-bug.log` 写入与轮换、崩溃恢复、满仓/羁绊分段耗时、原始失败节点保留、诚实取帧状态、疑似停滞与原地打转监测、隐私脱敏与导出 | `init_on_startup`、`on_task_posted`、`on_maa_event`、`on_manual_stop_requested`、`export_incident_impl` |
 | `src-tauri/src/taskbar_alert.rs` | Windows 任务栏红色故障提醒（`TBPF_ERROR` + 100% 进度 + 32×32 红感叹号角标 + 后台短暂闪烁 + 纯托盘提示）与显示器工作区居中独立故障窗口 | `sync_from_bug_snapshot`、`on_main_window_activated`、`compute_taskbar_visual_state`、`compute_centered_work_area_rect` |
 | `src-tauri/src/commands/asterloop_update.rs` & `src-tauri/scripts/apply_asterloop_update.ps1` | Ed25519 Manifest 验签、同步区外暂存与 Windows 退出更新脚本（`include_str!` 嵌入） | `check_asterloop_update`、`spawn_windows_exit_updater` |
 | `src-tauri/src/commands/system.rs` | 系统命令、`open_screencap_dir`（自动创建并打开 `debug/screencap/`） | `open_screencap_dir` |
@@ -43,11 +43,11 @@
 
 Windows x64 便携版由 `.github/workflows/build-windows.yml` 在 GitHub Actions（`windows-latest`）自动合成：
 
-1. **前端与桌面端编译**：`pnpm build` 生成 `dist/`，再经 `cargo build --release` 编译为 `Asterloop.exe`（前端资源编译期静态内嵌）。
+1. **前端与桌面端编译**：`pnpm build` 生成 `dist/`，再经 `cargo build --release` 编译为 `Armilla.exe`（前端资源编译期静态内嵌）。
 2. **拉取锁定上游**：下载官方 `MaaFgo v2.0.66` Windows x64 运行包（含 `resource/`、`tasks/`、`options/`、`i18n/`、`python/`、`maafw/`、`agent/`、`web/`、`interface.json`），移除旧 `MaaFgo.exe` / `MXU.exe`。
-3. **叠加本地补丁**：将 `Asterloop.exe`、`Asterloop.ico`、`NOTICE.md`、`README.md` 放入根目录，并将 `agent-patches/agent/**` 覆盖到运行包 `agent/` 对应路径，随后对所有补丁 `.py` 文件执行内置 Python `py_compile` 语法核验。
-4. **干净打包与签名（在烟雾测试前）**：打包为 `Asterloop-v<ver>-win-x86_64-portable.zip`（顶层含单层 `Asterloop/`，自更新与平铺脚本会自动剥离该层），生成 `SHA256SUMS.txt` 与 `asterloop-release-manifest.json`，使用 Actions Secret `ASTERLOOP_SIGNING_PRIVATE_KEY` 进行 Ed25519 签名（公钥硬编码在 `asterloop_update.rs`）。
-5. **隔离烟雾与真实退出脚本测试**：解压到独立目录运行 `windows_smoke_check.ps1`，随后直接运行生产脚本 `src-tauri/scripts/apply_asterloop_update.ps1` 验证 3 种故障场景（提交后拉起失败保留新文件、SHA 失配完整回滚、旧进程超时未退出安全中止）。
+3. **叠加本地补丁**：将 `Armilla.exe`、`Armilla.ico`、`NOTICE.md`、`README.md` 放入根目录，并将 `agent-patches/agent/**` 覆盖到运行包 `agent/` 对应路径，随后对所有补丁 `.py` 文件执行内置 Python `py_compile` 语法核验。
+4. **干净打包与签名（在烟雾测试前）**：打包为 `Armilla-v<ver>-win-x86_64-portable.zip`（顶层含单层 `Armilla/`，自更新与平铺脚本会自动剥离该层），生成 `SHA256SUMS.txt` 与 `armilla-release-manifest.json`，使用 Actions Secret `ASTERLOOP_SIGNING_PRIVATE_KEY` 进行 Ed25519 签名（公钥硬编码在 `asterloop_update.rs`）。
+5. **隔离烟雾与真实退出脚本测试**：解压到独立目录运行 `windows_smoke_check.ps1`，随后直接运行生产脚本 `src-tauri/scripts/apply_asterloop_update.ps1` 验证旧目录升级、重启失败后保留新版、SHA 失配时恢复旧程序和图标、旧进程超时中止及同版本跳过。
 
 ---
 
@@ -90,7 +90,7 @@ flowchart TD
     L --> N
     N --> O["地图导航 → 终章-核对地点 → 优先「终章-重进上次执行」, 否则按副本顺序选关"]
     O --> P{"命中「终章-助战确认」?"}
-    P -- "否 / 仍满仓" --> Q["安全中止 → 写入 Asterloop-bug.log + 红感叹号提醒"]
+    P -- "否 / 仍满仓" --> Q["安全中止 → 写入 Armilla-bug.log + 红感叹号提醒"]
     P -- "是" --> R["sessions.invalidate 清理残留连续出击态; 标记 resumed=True"]
     R --> S["下一轮直入「进本流程」(跳过点击关卡) → 助战筛选(不降级) → 队伍确认/原方案核对 → 开战"]
     S --> E
@@ -102,14 +102,14 @@ flowchart TD
 
 | 数据类型 | Windows 实际路径 | macOS 开发/预览路径 | 说明与保留规则 |
 | :--- | :--- | :--- | :--- |
-| 程序平铺目录 | `<Syncthing>\MaaFgo\Asterloop.exe` | `$HOME/Documents/Syncthing/MaaFgo/`（同步源） | **严禁嵌套 `Asterloop/` 子目录**；更新/替换不触碰下方用户数据 |
+| 程序平铺目录 | `<Syncthing>\MaaFgo\Armilla.exe` | `$HOME/Documents/Syncthing/MaaFgo/`（同步源） | **严禁嵌套 `Armilla/` 子目录**；更新/替换不触碰下方用户数据 |
 | 个人主配置 | `<程序目录>\config\mxu-MaaFgo.json` | 同左（预览隔离时在 `~/Library/Application Support/MXU/config/`） | 保存任务参数、6 个星回扩展键与界面设置 |
 | 本地编队方案 | `<程序目录>\config\Battle\*.json` | 同左 | 编辑器读写与校验哈希来源；更新/回滚必须保留 |
 | 羁绊纪念截图 | `<程序目录>\debug\screencap\` | 同左 | 10–15 级新达成自动留图，前端「打开截图文件夹」直达（被 `.stignore` 排除同步） |
 | 普通运行日志 | `<程序目录>\debug\` / `logs\` | 同左 | 普通流水日志，允许用户清空或随调试清理 |
-| **独立故障日志** | **`%LOCALAPPDATA%\Asterloop\diagnostics\Asterloop-bug.log`** | **`~/Library/Application Support/Asterloop/diagnostics/Asterloop-bug.log`** | **UTF-8 纯文本持续追加**；单文件 `2 MiB` 轮换、最多保留 3 份归档（总占用 `<= 8 MiB`）；独立于程序替换与 Syncthing；清空普通日志/清缓存/升级**绝不删除**；支持环境变量 `ASTERLOOP_DIAGNOSTICS_DIR` 隔离测试 |
+| **独立故障日志** | **`%LOCALAPPDATA%\Asterloop\diagnostics\Armilla-bug.log`** | **`~/Library/Application Support/Asterloop/diagnostics/Armilla-bug.log`** | **UTF-8 纯文本持续追加**；单文件 `2 MiB` 轮换、最多保留 3 份归档（总占用 `<= 8 MiB`）；独立于程序替换与 Syncthing；清空普通日志/清缓存/升级**绝不删除**；支持环境变量 `ASTERLOOP_DIAGNOSTICS_DIR` 隔离测试 |
 | 故障状态索引 | `%LOCALAPPDATA%\Asterloop\diagnostics\bug-state.json` | 同上目录 `bug-state.json` | 持久化 `activeRun`（崩溃恢复依据）、最近 60 条故障未读/合并状态与已补记 `runId` 防重集合 |
-| 单次故障导出 | `%LOCALAPPDATA%\Asterloop\diagnostics\exports\Asterloop-bug-<eventId>.txt` | 同上目录 `exports/` | 点击「导出本次故障」生成的独立脱敏文本，默认本地保存，禁止自动上传 |
+| 单次故障导出 | `%LOCALAPPDATA%\Asterloop\diagnostics\exports\Armilla-bug-<eventId>.txt` | 同上目录 `exports/` | 点击「导出本次故障」生成的独立脱敏文本，默认本地保存，禁止自动上传 |
 | 自更新暂存区 | `%LOCALAPPDATA%\Asterloop\updates\` | `~/Library/Application Support/Asterloop/updates/` | 位于 Syncthing 同步目录外，避免同步冲突 |
 
 ---
@@ -120,15 +120,12 @@ flowchart TD
 ```bash
 # 前端类型检查、单测与生产构建
 npx tsc --noEmit
-npx tsx --test tests/round5FinaleNavGameData.test.ts
-npx tsx --test tests/v130BondCounterUpdater.test.ts
-npx tsx --test tests/v130FaultAlertAndPolicy.test.ts
-npm run build
+pnpm test
+pnpm build
 
-# Rust 核心单测（自更新 + 独立故障诊断 + Windows 任务栏提醒）
-cargo test --manifest-path src-tauri/Cargo.toml --lib asterloop_update
-cargo test --manifest-path src-tauri/Cargo.toml --lib bug_report
-cargo test --manifest-path src-tauri/Cargo.toml --lib taskbar_alert
+# Rust 编译检查与全量单测
+cargo check --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path src-tauri/Cargo.toml
 
 # Python 离线回放（终章满仓 3 场闭环 + 6 场景 + 回主界面与羁绊换人回归；需指向 v2.0.66 运行包）
 MAAFGO_RUNTIME_DIR=$HOME/Documents/Syncthing/MaaFgo \
@@ -139,12 +136,12 @@ MAAFGO_RUNTIME_DIR=$HOME/Documents/Syncthing/MaaFgo \
 
 ### 2. Windows CI 打包与发布
 - 推送 `main` 自动触发 `.github/workflows/build-windows.yml`（需仓库 Secrets 配置 `ASTERLOOP_SIGNING_PRIVATE_KEY`）。
-- 核对 CI 产物 `Asterloop-v<ver>-win-x86_64-portable.zip` 的 SHA-256 与 `asterloop-release-manifest.json.sig` Ed25519 验签通过后，再通过 `gh release create` 发布新标签（保留旧 Release）。
+- 核对 CI 产物 `Armilla-v<ver>-win-x86_64-portable.zip` 的 SHA-256 与 `armilla-release-manifest.json.sig` Ed25519 验签通过后，再通过 `gh release create` 发布新标签（保留旧 Release）。
 
 ### 3. 平铺部署、外部备份与回退
 - **部署前必做外部备份**：先将整个 `$HOME/Documents/Syncthing/MaaFgo/` 复制到 Syncthing 目录之外（例如 `$HOME/Documents/MaaFgo-backup-<YYYYMMDD>-pre-<ver>/`）。
-- **平铺替换规则**：用 Python `zipfile`（避免 macOS `/usr/bin/unzip` 中文文件名异常）解压 ZIP 到临时目录，剥离顶层 `Asterloop/` 后，仅覆盖运行文件，**严格跳过** `config/`、`debug/`、`logs/`、`cache/`、`history/`、`.stfolder`、`.stignore`、`.stversions`。核对最终可执行路径为 `.../MaaFgo/Asterloop.exe` 且 SHA-256 匹配 Manifest。
-- **快速回退**：退出 Windows 端程序，将外部备份中的运行文件（或整个目录，保留最新 `config/`）拷回 Syncthing 目录并核对 `Asterloop.exe` 哈希即可。
+- **平铺替换规则**：用 Python `zipfile`（避免 macOS `/usr/bin/unzip` 中文文件名异常）解压 ZIP 到临时目录，剥离顶层 `Armilla/` 后，先将旧版主程序和图标移出运行目录，仅替换运行文件，**严格跳过** `config/`、`debug/`、`logs/`、`cache/`、`history/`、`.stfolder`、`.stignore`、`.stversions`。核对最终可执行路径为 `.../MaaFgo/Armilla.exe` 且 SHA-256 匹配 Manifest。
+- **快速回退**：退出 Windows 端程序，将外部备份中的运行文件（或整个目录，保留最新 `config/`）拷回 Syncthing 目录并核对该版本主程序的哈希，确保根目录只保留对应版本的启动文件。
 
 ---
 

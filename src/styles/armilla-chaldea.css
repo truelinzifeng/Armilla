@@ -125,12 +125,18 @@
   max-width: 440px;
 }
 
+.ch-face-modal .ch-face-hero {
+  padding-top: 18px;
+  overflow: visible;
+}
+
 .ch-face-hero__thumb {
+  overflow: visible;
   width: 66px;
   flex: none;
 }
 
-.ch-face-hero__thumb .fgo-card {
+.ch-face-modal .ch-face-hero__thumb .fgo-card {
   width: 66px;
   cursor: default;
 }

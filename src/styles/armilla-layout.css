@@ -1,8 +1,6 @@
 /* ============================================================================
  * Armilla 穹仪 · 结构布局样式表（抽离自阶段五终版预览第 82–2065 行并适配 Tauri React 壳层）
  * 加载顺序：armilla-theme-tokens.css -> armilla-layout.css -> armilla-theme-layer.css
- * 说明：已移除原型舞台 .stage / .stage-bar / .win 容器尺寸限制，根容器 .armilla-shell 填满 100vw × 100vh，
- *       所有 .win.narrow 规则均已转为 @media (max-width: 900px)。
  * ============================================================================ */
 
 /* 全窗口主壳层容器 */
@@ -1230,18 +1228,18 @@
 .ch-size-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
 .ch-size-btn.active { background: var(--bg-active); color: #fff; }
 .ch-size-btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; }
-.ch-gallery-body { padding: 18px 18px 22px; }
+.ch-gallery-body { padding: 24px 18px 22px; }
 
 /* ==================== FGO 实机 PNG 从者卡框与道具底框（零 CSS 假渐变框） ==================== */
 .svt-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-  gap: 18px 16px;
+  gap: 24px 16px;
   justify-items: center;
 }
 .svt-grid[data-density="compact"] {
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 11px 10px;
+  gap: 18px 10px;
 }
 
 .fgo-card {
@@ -1267,8 +1265,10 @@
 .fgo-card[data-frame="bronze"] { --plinth-bg: linear-gradient(180deg, #74482c 0%, #4c2d19 100%); --plinth-text: #fff5eb; }
 .fgo-card[data-frame="silver"] { --plinth-bg: linear-gradient(180deg, #697688 0%, #46505f 100%); --plinth-text: #f8fafc; }
 .fgo-card[data-frame="gold"] { --plinth-bg: linear-gradient(180deg, #8e641d 0%, #5e3f0d 100%); --plinth-text: #fffbeb; }
-.fgo-card[data-frame="gilded"] { --plinth-bg: linear-gradient(180deg, #a66c14 0%, #6b4106 100%); --plinth-text: #fffdf0; }
-.fgo-card[data-frame="grand"] { --plinth-bg: linear-gradient(180deg, #2d5aa8 0%, #19366d 100%); --plinth-text: #f0faff; }
+.fgo-card[data-frame="grail100"]  { --plinth-bg: linear-gradient(180deg, #9c6a18 0%, #66420a 100%); --plinth-text: #fffcee; }
+.fgo-card[data-frame="gilded"]    { --plinth-bg: linear-gradient(180deg, #ae6e0e 0%, #6a3c06 100%); --plinth-text: #fffdf2; }
+.fgo-card[data-frame="grand_100"] { --plinth-bg: linear-gradient(180deg, #2c62b8 0%, #183a7a 100%); --plinth-text: #f2fbff; }
+.fgo-card[data-frame="grand_120"] { --plinth-bg: linear-gradient(180deg, #204e9e 0%, #10295c 100%); --plinth-text: #f2fbff; }
 
 .fgo-card__shell {
   position: relative;
@@ -1278,16 +1278,23 @@
   overflow: visible;
 }
 
-.fgo-card__win {
+.fgo-card__win-wrap {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 4px;
+}
+.fgo-card__win {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
-  background: #e9ecf2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #1b202b;
+  clip-path: polygon(8.5% 0%, 91.5% 0%, 100% 8.5%, 100% 100%, 0% 100%, 0% 8.5%);
+}
+.fgo-card__win--base {
+  filter: drop-shadow(0 0 0.75px rgba(18, 24, 38, 0.52))
+          drop-shadow(0 2px 4px rgba(17, 20, 34, 0.16));
 }
 .fgo-card__portrait {
   position: absolute;
@@ -1299,7 +1306,7 @@
   z-index: 1;
 }
 /* 实机拆包透明 PNG 框体直接叠在 1:1 头像上方 */
-.fgo-card__frame-img {
+.fgo-card__frame-base {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -1307,6 +1314,16 @@
   object-fit: fill;
   pointer-events: none;
   z-index: 3;
+}
+.fgo-card__frame-ext {
+  max-width: none;
+  position: absolute;
+  inset: -22.7273%;
+  width: 145.4545%;
+  height: 145.4545%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 4;
 }
 /* 未放入对应从者 PNG 框体时的纯中性槽位边框（绝不使用彩色假渐变伪装实机框） */
 .fgo-card__frame-slot-missing {
@@ -1317,57 +1334,13 @@
   pointer-events: none;
   z-index: 3;
 }
-/* 冠位四角棱面外射虹彩光芒 + 边缘流光（纯 GPU 合成） */
-.fgo-card__grand-sheen {
-  position: absolute;
-  inset: 0;
-  border-radius: 4px;
-  pointer-events: none;
-  z-index: 4;
-  box-shadow: inset 0 0 0 1.5px rgba(214, 248, 255, 0.78), 0 0 12px rgba(102, 188, 255, 0.45);
-  background: linear-gradient(
-    125deg,
-    rgba(255, 255, 255, 0) 20%,
-    rgba(186, 244, 255, 0.34) 46%,
-    rgba(255, 255, 255, 0.55) 50%,
-    rgba(196, 188, 255, 0.28) 56%,
-    rgba(255, 255, 255, 0) 80%
-  );
-  background-size: 240% 240%;
-  animation: grandEdgeSheen 5.6s ease-in-out infinite alternate;
-  mix-blend-mode: screen;
-}
-@keyframes grandEdgeSheen {
-  0% { background-position: 0% 20%; opacity: 0.55; }
-  100% { background-position: 100% 80%; opacity: 0.92; }
-}
-.grand-rays {
-  position: absolute;
-  inset: -9px;
-  pointer-events: none;
-  z-index: 1;
-  border-radius: 10px;
-  overflow: visible;
-  animation: grandRaysBreath 4.2s ease-in-out infinite;
-}
-.grand-rays svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.fgo-card[data-density="compact"] .grand-rays,
-.svt-grid[data-density="compact"] .grand-rays { inset: -6px; }
-@keyframes grandRaysBreath {
-  0%, 100% { opacity: 0.78; transform: scale(0.985); }
-  50% { opacity: 1; transform: scale(1.015); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .fgo-card__grand-sheen, .grand-rays { animation: none; }
-}
-
 .fgo-card__scrim-bottom {
-  position: absolute; left: 0; right: 0; bottom: 0; height: 34%; z-index: 4;
+  position: absolute; left: 0; right: 0; bottom: 0; height: 34%; z-index: 2;
   background: linear-gradient(to top, rgba(14, 18, 24, 0.78) 0%, rgba(14, 18, 24, 0.28) 65%, transparent 100%);
   pointer-events: none;
 }
 .fgo-card__bond {
-  position: absolute; top: 4px; right: 4px; z-index: 5;
+  position: absolute; top: 6px; right: 9px; z-index: 6;
   display: inline-flex; align-items: center; gap: 2px;
   padding: 1px 4.5px; border-radius: 3px;
   background: rgba(18, 22, 29, 0.82); color: #f8fafc;
@@ -1376,10 +1349,10 @@
 .fgo-card__bond[data-bond="maxBond"] { background: #14181f; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.55); }
 .fgo-card__bond svg { width: 8px; height: 8px; fill: currentColor; flex: none; }
 .fgo-card[data-density="compact"] .fgo-card__bond,
-.svt-grid[data-density="compact"] .fgo-card__bond { font-size: 8.5px; padding: 0 3.5px; line-height: 12px; }
+.svt-grid[data-density="compact"] .fgo-card__bond { top: 4px; right: 6px; font-size: 8.5px; padding: 0 3.5px; line-height: 12px; }
 
 .fgo-card__lv {
-  position: absolute; left: 5px; bottom: 3px; z-index: 5;
+  position: absolute; left: 5px; bottom: 3px; z-index: 6;
   color: #ffffff; font-size: 11px; font-weight: 750; font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92); line-height: 1.15; pointer-events: none;
 }
@@ -1387,7 +1360,7 @@
 .svt-grid[data-density="compact"] .fgo-card__lv { font-size: 10px; left: 4px; bottom: 2px; }
 
 .fgo-card__np {
-  position: absolute; right: 5px; bottom: 3px; z-index: 5;
+  position: absolute; right: 5px; bottom: 3px; z-index: 6;
   color: #f1f5f9; font-size: 10.5px; font-weight: 750; font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92); line-height: 1.15; pointer-events: none;
 }
@@ -1410,7 +1383,7 @@
 .svt-grid[data-density="compact"] .fgo-card__plinth { display: none; }
 
 .fgo-card__hover-tip {
-  position: absolute; left: 50%; bottom: calc(100% + 5px); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(100% + 22px); transform: translateX(-50%);
   padding: 3px 8px; border-radius: 4px;
   background: #161a20; color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);

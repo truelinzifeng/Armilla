@@ -1,3 +1,4 @@
+import { t } from 'i18next';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatSchemeMeta,
@@ -39,6 +40,11 @@ export function SchemePaletteModal({
     const timer = window.setTimeout(() => {
       inputRef.current?.focus();
     }, 30);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -47,7 +53,6 @@ export function SchemePaletteModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);
@@ -87,7 +92,7 @@ export function SchemePaletteModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal modal--wide" style={{ maxWidth: 560 }}>
+      <div className="modal modal--wide" data-testid="scheme-list-card" style={{ maxWidth: 560 }}>
         <div className="modal__head">
           <strong style={{ fontSize: 15 }}>选择本地方案</strong>
           <button
@@ -112,6 +117,20 @@ export function SchemePaletteModal({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {query && (
+              <button
+                type="button"
+                data-testid="scheme-search-clear"
+                className="btn btn--sm btn--ghost"
+                aria-label={t('logs.clear')}
+                onClick={() => {
+                  setQuery('');
+                  inputRef.current?.focus();
+                }}
+              >
+                ✕
+              </button>
+            )}
             <button
               type="button"
               data-testid="refresh-schemes-btn"

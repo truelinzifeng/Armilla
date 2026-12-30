@@ -119,6 +119,19 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
     [instance, ceTask, setTaskOptionValue],
   );
 
+  const pickerList = useMemo(() => {
+    const source = pickerKind === 'servant' ? keepCatalog.servants : keepCatalog.equips;
+    const q = pickerQuery.trim().toLowerCase();
+    if (!q) return source;
+    return source.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.label.toLowerCase().includes(q) ||
+        String(item.id).includes(q) ||
+        (item.collectionNo !== undefined && String(item.collectionNo).includes(q)),
+    );
+  }, [keepCatalog, pickerKind, pickerQuery]);
+
   if (!instance || !ceTask) {
     return (
       <div
@@ -351,19 +364,6 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
       commitKeepTargets(next, keepAllStopOn);
     }
   };
-
-  const pickerList = useMemo(() => {
-    const source = pickerKind === 'servant' ? keepCatalog.servants : keepCatalog.equips;
-    const q = pickerQuery.trim().toLowerCase();
-    if (!q) return source;
-    return source.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.label.toLowerCase().includes(q) ||
-        String(item.id).includes(q) ||
-        (item.collectionNo !== undefined && String(item.collectionNo).includes(q)),
-    );
-  }, [keepCatalog, pickerKind, pickerQuery]);
 
   const anyWorkflowOn = autoCeOn || autoFpOn || storeExp5On || sellExp4On || sellExp5On;
   const canStart = anyWorkflowOn && !keepValidationError && !isRunning;

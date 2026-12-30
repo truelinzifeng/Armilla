@@ -1848,7 +1848,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
 
   const hotkeyStartingRef = useRef(false);
 
-  // 监听来自 App 的全局快捷键事件：F10 开始任务，F11 结束任务
+  // 监听来自 App 的全局快捷键事件：Armilla 的 F10 专用于急停
   useEffect(() => {
     const handleStartTasks = async (evt: Event) => {
       const detail = (evt as CustomEvent | undefined)?.detail as
@@ -1901,7 +1901,7 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
         }
       }
 
-      // 单实例模式下：「更多」功能库无全局启动动作，F10/托盘绝不启动库中或旧队列任务
+      // 单实例模式下：「更多」功能库无全局启动动作，快捷键/托盘绝不启动库中或旧队列任务
       if (
         isSingleInstance &&
         detail?.source !== 'autostart' &&

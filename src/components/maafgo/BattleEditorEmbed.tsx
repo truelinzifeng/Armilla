@@ -104,7 +104,7 @@ export function BattleEditorEmbed({
     if (!session) return;
     const expectedOrigin = `http://127.0.0.1:${session.proxyPort}`;
     const onMessage = (ev: MessageEvent) => {
-      if (ev.origin !== expectedOrigin) return;
+      if (ev.origin !== expectedOrigin || ev.source !== iframeRef.current?.contentWindow) return;
       const data = ev.data;
       if (!data || typeof data !== 'object') return;
 

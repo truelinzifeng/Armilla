@@ -55,8 +55,10 @@ const BOND_COLORS: Record<BondBucket, string> = {
 };
 
 const FRAME_LABELS: Record<FgoServantFrameTier, string> = {
-  grand: '冠位 · 蓝银雕花',
-  gilded: '120 级 · 鎏金雕花',
+  grand_120: '120 级冠位框',
+  grand_100: '100 级冠位框',
+  gilded: '120 级鎏金框',
+  grail100: '100 级圣杯框',
   gold: '普通金框',
   silver: '银框',
   bronze: '铜框',
@@ -78,10 +80,6 @@ function formatImportedAt(iso: string): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function brandText(raw: string): string {
-  return raw.replace(/回到星回/g, '回到 Armilla 穹仪').replace(/星回/g, 'Armilla 穹仪');
-}
-
 export function AccountLibraryPage() {
   const region = useAppStore((s) => {
     const inst = s.getActiveInstance();
@@ -99,7 +97,7 @@ function Library({ region }: { region: GameDataRegion }) {
   const { snapshot, perform, report, tools, loadTools, loading, phase, stage, error, storageCode } =
     useAccountLibrary(region);
   const errorText = error
-    ? brandText(t('account.' + error)) + (storageCode ? '（' + storageCode + '）' : '')
+    ? t('account.' + error) + (storageCode ? '（' + storageCode + '）' : '')
     : '';
   const [settings, setSettings] = useState(false);
 
@@ -358,7 +356,7 @@ function Library({ region }: { region: GameDataRegion }) {
                       role="status"
                       className={`ch-ledger__status-msg${error ? ' ch-ledger__status-msg--error' : ''}`}
                     >
-                      {errorText || brandText(t('account.' + stage))}
+                      {errorText || t('account.' + stage)}
                     </p>
                   )
                 )}
@@ -573,7 +571,7 @@ function Library({ region }: { region: GameDataRegion }) {
             <div className="card ch-empty-state">
               <FileUp size={26} style={{ color: 'var(--text-muted)' }} />
               <p style={{ margin: 0 }}>
-                {brandText(t(!desktop ? 'account.desktop' : loading ? 'account.busy' : 'account.empty'))}
+                {t(!desktop ? 'account.desktop' : loading ? 'account.busy' : 'account.empty')}
               </p>
               <p className="ch-empty-state__sub">{t('account.privacy')}</p>
             </div>
@@ -614,7 +612,7 @@ function Library({ region }: { region: GameDataRegion }) {
               <strong className="ch-settings-guide">{t('account.guide')}</strong>
               <ol className="ch-settings-steps">
                 {(['step1', 'step2', 'step3'] as const).map((k) => (
-                  <li key={k}>{brandText(t('account.' + k))}</li>
+                  <li key={k}>{t('account.' + k)}</li>
                 ))}
               </ol>
               <div>

@@ -413,7 +413,7 @@ export function LogsPanel({
       <div
         ref={logsContainerRef}
         data-skin-slot="log-scroll"
-        className="flex-1 min-h-0 overflow-y-auto p-2.5 font-mono text-[12px] leading-4 bg-bg-tertiary dark:bg-bg-secondary"
+        className="flex-1 min-h-0 overflow-y-auto p-2.5 font-mono text-[12px] leading-4 bg-bg-tertiary"
         onScroll={view === 'logs' ? handleLogsScroll : undefined}
         onContextMenu={view === 'logs' ? handleContextMenu : undefined}
       >

@@ -3,7 +3,7 @@
  * 支持 Light/Dark 模式 + 多种强调色组合
  */
 
-/** 基础模式主题配置（light/dark） */
+/** 基础模式主题配置 */
 export interface ModeTheme {
   name: string;
   bg: {
@@ -61,7 +61,7 @@ export interface ThemeConfig {
 }
 
 /** 支持的主题模式 */
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light';
 
 /** 预设强调色名称（内置） */
 export type PresetAccentColor =

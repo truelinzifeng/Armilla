@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="./assets/Asterloop.png" alt="星回 Asterloop" width="104" height="104" />
+  <img src="./src-tauri/icons/icon.png" alt="Armilla 穹仪" width="104" height="104" />
 </p>
 
-<h1 align="center">星回 Asterloop</h1>
+<h1 align="center">Armilla 穹仪</h1>
 
 <p align="center">面向 FGO 日常周回、终章柱子战与账号管理的 Windows 个人工作台</p>
 
@@ -11,7 +11,7 @@
   <a href="./NOTICE.md">上游归属</a>
 </p>
 
-解压后运行 `Asterloop.exe`。手动升级时请先退出旧程序，备份并保留 `config/` 和 `debug/`，将压缩包内 `Asterloop/` 的内容覆盖到原程序所在目录。星回也可通过左下角「信息」检查更新，校验发布签名和文件完整性。
+解压后运行 `Armilla.exe`。从旧版星回首次升级时，请先退出程序并备份整个目录，保留原有配置、调试记录和同步标记，将旧版主程序和图标移出运行目录，再把压缩包内 `Armilla/` 的内容平铺到原目录。此后可在「信息」中检查 Armilla 更新，程序会校验发布签名和文件完整性。
 
 ## 重复刷取
 
@@ -36,7 +36,7 @@
 
 ## 我的账号库
 
-Windows 上使用 MuMu Android 15 导出本人国服账号的完整 `toplogin` 后，可以从剪贴板导入、选择文件或拖入单个文件。星回在本机用 Rust 解析 JSON、URL 转义和 Base64 数据。
+Windows 上使用 MuMu Android 15 导出本人国服账号的完整 `toplogin` 后，可以从剪贴板导入、选择文件或拖入单个文件。Armilla 在本机用 Rust 解析 JSON、URL 转义和 Base64 数据。
 
 「导入文件」旁的下拉箭头可导入目录最新文件。默认目录为 `%LOCALAPPDATA%\Asterloop\capture`，首次使用且没有可导入文件时，会提示选择工具的导出目录。外部工具和导出文件请放在同步目录之外。
 
@@ -66,6 +66,6 @@ pnpm install --frozen-lockfile
 pnpm tauri build --no-bundle --target x86_64-pc-windows-msvc
 ```
 
-[GitHub Actions](https://github.com/truelinzifeng/Asterloop/actions/workflows/build-windows.yml) 在 Windows 上验证便携包启动、内嵌页面和隔离更新流程。实际模拟器连接、游戏画面识别及外部脚本仍需在对应设备上确认。
+[GitHub Actions](https://github.com/truelinzifeng/Armilla/actions/workflows/build-windows.yml) 在 Windows 上验证便携包启动、内嵌页面和隔离更新流程。实际模拟器连接、游戏画面识别及外部脚本仍需在对应设备上确认。
 
-星回基于 [MaaFgo](https://github.com/xlxyvergil/MaaFgo)、[MXU](https://github.com/MaaXYZ/MXU) 与 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 独立定制，非上游官方发行版。感谢 [Atlas Academy](https://atlasacademy.io/) 提供游戏资料。项目采用 [AGPL-3.0](./LICENSE)，详见 [NOTICE.md](./NOTICE.md)。
+Armilla 基于 [MaaFgo](https://github.com/xlxyvergil/MaaFgo)、[MXU](https://github.com/MaaXYZ/MXU) 与 [MaaFramework](https://github.com/MaaXYZ/MaaFramework) 独立定制，非上游官方发行版。感谢 [Atlas Academy](https://atlasacademy.io/) 提供游戏资料。项目采用 [AGPL-3.0](./LICENSE)，详见 [NOTICE.md](./NOTICE.md)。

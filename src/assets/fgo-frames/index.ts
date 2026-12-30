@@ -9,8 +9,10 @@ import itemBgAqua from './item-bg-aqua.png';
  * FGO 从者头像透明 PNG 框体档位（与 Wave 1 `portraitFrame()` 返回值一一对应）
  */
 export type FgoServantFrameTier =
-  | 'grand'
+  | 'grand_120'
+  | 'grand_100'
   | 'gilded'
+  | 'grail100'
   | 'gold'
   | 'silver'
   | 'bronze'
@@ -31,18 +33,29 @@ export type FgoItemBgTier =
   | 'aquaBlue';
 
 /**
- * 6 档从者透明 PNG 框体的标准文件名槽位。
+ * 8 档从者透明 PNG 框体的标准文件名槽位。
  * 将实机拆包透明 PNG 放入 `src/assets/fgo-frames/` 对应文件名后，
  * `import.meta.glob` 会自动生效，无需修改业务代码。
  */
 export const EXPECTED_SERVANT_FRAME_FILES: Record<FgoServantFrameTier, string> = {
-  grand: 'servant-frame-grand.png',
+  grand_120: 'servant-frame-grand-120.png',
+  grand_100: 'servant-frame-grand-100.png',
   gilded: 'servant-frame-gilded.png',
+  grail100: 'servant-frame-grail100.png',
   gold: 'servant-frame-gold.png',
   silver: 'servant-frame-silver.png',
   bronze: 'servant-frame-bronze.png',
   black: 'servant-frame-black.png',
 };
+
+export function isExtendedServantFrame(tier: FgoServantFrameTier): boolean {
+  return (
+    tier === 'grail100' ||
+    tier === 'gilded' ||
+    tier === 'grand_100' ||
+    tier === 'grand_120'
+  );
+}
 
 const discoveredServantFrames = import.meta.glob<string>('./servant-frame-*.png', {
   eager: true,
