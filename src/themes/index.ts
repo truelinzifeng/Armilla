@@ -8,11 +8,9 @@ import type {
   AccentTheme,
   ThemeMode,
   AccentColor,
-  AccentInfo,
   CustomAccent,
 } from './types';
 import { createLogger } from '@/utils/logger';
-import { resolveLanguagePreference, type LanguagePreference } from '@/i18n';
 
 const logger = createLogger('Theme');
 
@@ -67,7 +65,6 @@ const fixedSemanticColors = {
 };
 
 /** 当前主题状态 */
-let currentMode: ThemeMode = 'light';
 let currentAccent: AccentColor = 'deepsea';
 
 /**
@@ -126,7 +123,6 @@ export function applyTheme(_mode: ThemeMode, accent: AccentColor): void {
     return;
   }
 
-  currentMode = 'light';
   currentAccent = accent;
 
   if (typeof document === 'undefined' || !document.documentElement) {
@@ -147,112 +143,11 @@ export function applyTheme(_mode: ThemeMode, accent: AccentColor): void {
 }
 
 /**
- * 获取当前主题模式
- */
-export function getCurrentMode(): ThemeMode {
-  return currentMode;
-}
-
-/**
- * 获取当前强调色
- */
-export function getCurrentAccent(): AccentColor {
-  return currentAccent;
-}
-
-/**
- * 获取所有可用的主题模式
- */
-export function getAvailableModes(): ThemeMode[] {
-  return Object.keys(modeThemes) as ThemeMode[];
-}
-
-/**
- * 获取所有可用的强调色
- */
-export function getAvailableAccents(): AccentColor[] {
-  return [
-    ...(Object.keys(accentThemes) as AccentColor[]),
-    ...(Object.keys(customAccentThemes) as AccentColor[]),
-  ];
-}
-
-/**
- * 获取强调色信息列表（用于 UI 展示）
- * @param lang 语言代码
- */
-export function getAccentInfoList(lang: string, customAccents?: CustomAccent[]): AccentInfo[] {
-  const resolvedLang = resolveLanguagePreference(lang as LanguagePreference);
-  const langKey = resolvedLang as keyof AccentTheme['label'];
-  const base = Object.keys(accentThemes) as AccentColor[];
-  const customOrdered = (customAccents ?? []).map((a) => a.name as AccentColor);
-  const seen = new Set<string>();
-  const all = [...base, ...customOrdered].filter((name) => {
-    if (seen.has(String(name))) return false;
-    seen.add(String(name));
-    // only include if exists (custom accents can be empty during boot)
-    return !!(
-      customAccentThemes[name as string] || accentThemes[name as keyof typeof accentThemes]
-    );
-  });
-
-  return all.map((name) => {
-    const accent =
-      customAccentThemes[name as string] || accentThemes[name as keyof typeof accentThemes];
-    if (!accent) {
-      // 理论上不会发生，仅做兜底保护
-      return {
-        name,
-        label: String(name),
-        color: '#ffffff',
-        isCustom: false,
-      };
-    }
-
-    const isCustom = !!customAccentThemes[name as string];
-
-    return {
-      name,
-      label: accent.label[langKey] || accent.label['en-US'],
-      color: accent.default,
-      isCustom,
-    };
-  });
-}
-
-/**
- * 获取指定强调色的主题配置
- */
-export function getAccentTheme(accent: AccentColor): AccentTheme | undefined {
-  return customAccentThemes[accent] || accentThemes[accent];
-}
-
-/**
- * 获取指定模式的主题配置
- */
-export function getModeTheme(mode: ThemeMode): ModeTheme | undefined {
-  return modeThemes[mode];
-}
-
-/**
  * Armilla 穹仪永久锁定极净白画廊浅色版
  */
 export function resolveThemeMode(_theme: ThemeMode | 'dark' | 'system'): ThemeMode {
   return 'light';
 }
-
-// 默认导出便于使用
-export default {
-  applyTheme,
-  getCurrentMode,
-  getCurrentAccent,
-  getAvailableModes,
-  getAvailableAccents,
-  getAccentInfoList,
-  getAccentTheme,
-  getModeTheme,
-  resolveThemeMode,
-};
 
 // 重新导出类型
 export type {
@@ -260,7 +155,6 @@ export type {
   AccentTheme,
   ThemeMode,
   AccentColor,
-  AccentInfo,
   CustomAccent,
 } from './types';
 
@@ -284,7 +178,7 @@ export function registerCustomAccent(accent: CustomAccent): void {
 
   // 如果当前正在使用这个强调色，则重新应用主题
   if (currentAccent === name) {
-    applyTheme(currentMode, name);
+    applyTheme('light', name);
   }
 }
 

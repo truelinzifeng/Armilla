@@ -490,7 +490,6 @@
 .seg--full { display: grid; width: 100%; }
 .seg--2 { grid-template-columns: repeat(2, 1fr); }
 .seg--3 { grid-template-columns: repeat(3, 1fr); }
-.seg--4 { grid-template-columns: repeat(4, 1fr); }
 .seg__item {
   height: 28px; padding: 0 10px; border: 0; border-radius: 4px;
   background: transparent; color: var(--text-secondary);
@@ -991,13 +990,6 @@
 }
 .module-tile.active .module-tile__gear { display: inline-flex; }
 .module-tile__gear:hover { color: var(--text-primary); border-color: var(--border-dark); }
-
-.toggle-card-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.toggle-card {
-  padding: 11px 13px; border-radius: var(--radius);
-  border: 1px solid var(--border); background: var(--bg-subtle);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-}
 .seg-group-box { display: flex; flex-direction: column; gap: 7px; }
 .seg-group-box__lbl { font-size: 12.5px; font-weight: 650; color: var(--text-secondary); }
 

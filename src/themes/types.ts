@@ -1,6 +1,6 @@
 /**
  * 主题系统类型定义
- * 支持 Light/Dark 模式 + 多种强调色组合
+ * 浅色模式与自定义强调色
  */
 
 /** 基础模式主题配置 */
@@ -46,20 +46,6 @@ export interface AccentTheme {
   lightDark: string; // 深色模式下的背景色
 }
 
-/** 语义色（固定，不随主题变化） */
-export interface SemanticColors {
-  success: string;
-  warning: string;
-  error: string;
-}
-
-/** 完整的主题配置 */
-export interface ThemeConfig {
-  mode: ModeTheme;
-  accent: AccentTheme;
-  semantic: SemanticColors;
-}
-
 /** 支持的主题模式 */
 export type ThemeMode = 'light';
 
@@ -81,15 +67,6 @@ export type PresetAccentColor =
  * - 通过交叉类型 (string & {}) 支持运行时注册的自定义强调色名称
  */
 export type AccentColor = PresetAccentColor | (string & {}); // 允许运行时扩展的自定义名称
-
-/** 强调色信息（用于 UI 展示） */
-export interface AccentInfo {
-  name: AccentColor;
-  label: string;
-  color: string;
-  /** 是否为自定义强调色（用于在 UI 中区分） */
-  isCustom?: boolean;
-}
 
 /** 自定义强调色配置（保存在配置文件中） */
 export interface CustomAccent {
