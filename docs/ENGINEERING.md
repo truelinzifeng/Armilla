@@ -1,5 +1,35 @@
 # Armilla 穹仪 工程手册（ENGINEERING.md）
 
+## Armilla 穹仪 v2.1.1 交接
+
+本节优先于下方历史说明。版本对应 [3029422](https://github.com/truelinzifeng/Armilla/commit/3029422cda05a0f7b32559c9bbe2e93135ebef52)，[v2.1.1 标签](https://github.com/truelinzifeng/Armilla/tree/v2.1.1) 沿用 MaaFgo v2.0.66。应用版本来自前端常量和 Rust 包版本，信息窗单独显示资源版本。
+
+### 工作台与账号网格
+
+`ArmillaHeader` 处理更多功能往返和离开编辑器的确认。`MaafgoWorkspace` 仅挂载当前页，保留后勤子页、账号视图和滚动位置。`MorePage` 按真实任务键组合常用项，向 `OptionEditor` 传入每个任务的实际值，短说明和折叠策略只在该页启用。茶壶隐藏、地图导航、校验与开关各分支的助战设置沿用原逻辑。未指定有效本地方案时禁止相应执行。
+
+白石底、三联门楣、漂移穹仪与运行星轨保留，移除背景刻度，卡片使用内收双线与金色切角。后勤三等分，更多功能用黄宝石，信息窗使用独立平面样式。单选共用滑动琉璃片，队位保持多选。没有移入演示功能或占位数据。
+
+`AccountLibraryPage` 与 `accountLibrary.ts` 仅在账号网格按 `is_grand` 置顶，随后拼接筛选和排序后的普通组。15 个标准职阶复用随包图标，未知职阶用短名。大图八列按可用宽度缩放，实测满破原图 128×128，正方形视口不二次放大，保留九档判定、冠饰、技能弹窗。未取得同从者同阶段的原始实机参照，头肩留量仅核对源图与渲染。选择器和素材页不继承置顶。
+
+**ATK 导入未完成。** 目标为代表卡当前等级、含芙芙且不计礼装。现有脱敏导入样本未能验证总值、强化增量和突破成长曲线。保留原代表卡、双槽与旧快照格式，未写入推算值。前端兼容可空字段，全部缺值时禁选。后续需以同一实例的脱敏样本和游戏面板交叉核验，再接入单次导入。
+
+### 道具图标与编队
+
+`game_data.rs` 原来用任一道具存在底框判断索引完整，同哈希下可能跳过缺图修复。首次可见时若索引未到，观察器已断开，旧请求和解码失败也可能妨碍恢复。现检查四个关键图标、保留有效旧条目并验证 PNG 解码。`maafgoFarmingService` 和 `LazyMaterialTile` 在图鉴就绪或手动刷新后只重试缺失项，合并并发请求，错图回退到短名。四种苹果走随包分支。国服茶壶按批次合计，图标优先使用各批次共用的 94065901。
+
+macOS 隔离目录 Tauri 后端探针在联网模式下验证 CN 导出 1871 条道具。空索引最初未命中，刷新后四个 icon 均映射到允许的 static.atlasacademy.io，按需请求成功并通过解码。茶壶、梦火 1000、传承结晶 6999、圣杯 7999 依次新增 15371、16076、25438、20799 字节。首次共 4 文件 77684 字节，再读全部命中磁盘，新增 0 文件 0 字节，仅统计图片。未在用户 Windows 实机复现同账号首次与重复打开，无法断定其现场唯一原因。缓存路径和区服隔离不变，无全库图片预取。
+
+`BattleEditorEmbed` 校验消息来源，保存后按文件名回查。`readChaldeaScheme` 只接受可解析的本地方案，`buildChaldeaSchemeEdits` 写入所选文件名。独立自动编队开启 `AUTO_FILL_BOND` 后，运行时 `CompleteBondFormation` 基于剩余 COST、实际空位、可用模板、本地库存或扫描结果和冠位规则选择从者及常驻羁绊礼装，按设置处理未指定位置并复核收益。助战和指定项受保护，指定礼装缺失时确认空位仍锁定，误装则中止。周回保留手动核对，换人保留回合绑定保护。只参考 [toolkit 的收益计算](https://github.com/kmc130908/fgo-master-toolkit/blob/main/src/utils/bondCalc.ts)、[持有与锁位约束](https://github.com/kmc130908/fgo-master-toolkit/blob/main/src/utils/bondOptimizer.ts)及[图片管理](https://github.com/kmc130908/fgo-master-toolkit/blob/main/src-tauri/src/img_cache.rs)，未增加求解器、方案写入入口或常驻采集。
+
+### 验证与发布
+
+macOS 本地类型检查、213 项前端测试及 7 项图鉴 Rust 测试通过。Chrome 隔离页面使用合成快照与模拟设备状态，在 1140×760 和 1280×820 核对三栏底边及滚动，执行栏和试炼均高 68 px。抽查启停显示、信息与资源版本、脏编辑器取消、三个入口往返、后勤切换、配置隔离、空方案禁用、键盘操作、混排、多选、缺值与错图恢复。实机后续需核对模拟器连接、实际战斗和 F10、导入与编辑器启动聚焦。
+
+[Windows x64 构建 53019143388](https://github.com/truelinzifeng/Armilla/actions/runs/53019143388) 通过打包、启动、隔离更新和回滚测试。启动报告中程序版本为 2.1.1，资源为 v2.0.66。[正式发布](https://github.com/truelinzifeng/Armilla/releases/tag/v2.1.1) 于 2026-12-31T19:03:07Z 上线。发布包 [Armilla-v2.1.1-win-x86_64-portable.zip](https://github.com/truelinzifeng/Armilla/releases/download/v2.1.1/Armilla-v2.1.1-win-x86_64-portable.zip) 共 489165543 字节，SHA-256 为 `0c1e6840e320bc0bd24ae9bccb551784ac2ad1d0ae4bfe7bc3f7f10131c621d3`。同次构建的 SHA256SUMS.txt、armilla-release-manifest.json 和签名随包发布。已用客户端公钥独立验签，核对 ZIP、EXE、接口文件、四个线上摘要与下载入口。仅文档交接提交跳过重复构建。
+
+---
+
 > 适用范围：供后续实机缺陷排查、局部功能修正与纯视觉/主题优化的新会话或维护者快速定位代码入口与工程边界。
 >
 > - **历史基线**：`truelinzifeng/Armilla` 仓库 `main` 分支（正式发布标签 `v1.3.0`，在前序 `v1.3.0-rc.1` / `1219a07` 基础上完成独立居中故障弹窗与 Windows 任务栏红标、满仓回主界面安全恢复、羁绊换人性能优化与分段诊断）
