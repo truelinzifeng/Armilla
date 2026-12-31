@@ -1,5 +1,11 @@
 # Armilla 穹仪 工程手册（ENGINEERING.md）
 
+## v2.1.2 更新修复与部署
+
+[正式版](https://github.com/truelinzifeng/Armilla/releases/tag/v2.1.2) · [Windows 构建](https://github.com/truelinzifeng/Armilla/actions/runs/53024618487) · 25d79a0。旧版曾出现清单请求失败，随后成功下载并验签，四次派发后均无替换记录。Windows PowerShell 在 DETACHED_PROCESS 与 CREATE_NO_WINDOW 并用时返回 0 却未执行脚本。仅保留 CREATE_NO_WINDOW，兼容带 BOM 的结果 JSON。未改代理、签名和版本策略。实机隔离替换及配置保留测试通过。
+
+2027-01-01 已平铺部署 2.1.2，资源仍为 v2.0.66，仅替换 Armilla.exe、README.md、NOTICE.md。Windows 三文件摘要一致，Syncthing 空闲且无待同步项或错误，桌面窗口响应正常，应用检查更新返回 up_to_date。旧版若遇同一故障，需手动覆盖一次。尚未进行跨到下一正式版本的在线升级。
+
 ## Armilla 穹仪 v2.1.1 交接
 
 本节优先于下方历史说明。版本对应 [3029422](https://github.com/truelinzifeng/Armilla/commit/3029422cda05a0f7b32559c9bbe2e93135ebef52)，[v2.1.1 标签](https://github.com/truelinzifeng/Armilla/tree/v2.1.1) 沿用 MaaFgo v2.0.66。应用版本来自前端常量和 Rust 包版本，信息窗单独显示资源版本。
