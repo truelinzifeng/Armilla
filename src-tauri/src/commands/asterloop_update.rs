@@ -227,7 +227,7 @@ fn load_staged(base: &Path) -> Option<StagedAsterloopUpdate> {
 
 fn load_last_apply_note(base: &Path) -> Option<String> {
     let raw = fs::read_to_string(last_apply_path(base)).ok()?;
-    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let val: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     val.get("message").and_then(|v| v.as_str()).map(ToString::to_string)
 }
 
@@ -989,7 +989,6 @@ fn spawn_windows_exit_updater(
 ) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
 
     let script_path = base.join("apply_asterloop_update.ps1");
     fs::write(&script_path, WINDOWS_EXIT_UPDATER_SCRIPT.as_bytes())
@@ -1023,7 +1022,9 @@ fn spawn_windows_exit_updater(
             "-Relaunch",
             if relaunch { "1" } else { "0" },
         ])
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        // DETACHED_PROCESS overrides CREATE_NO_WINDOW and can make Windows PowerShell
+        // exit with code 0 before executing the script. The child survives normal parent exit.
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("启动 PowerShell 更新器失败: {e}"))?;
 

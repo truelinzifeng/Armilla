@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
 
-export const ASTERLOOP_APP_VERSION = '2.1.1';
+export const ASTERLOOP_APP_VERSION = '2.1.2';
 
 export interface AsterloopUpdateStatus {
   currentVersion: string;
