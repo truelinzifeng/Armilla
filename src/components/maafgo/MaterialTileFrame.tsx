@@ -7,6 +7,7 @@ export interface MaterialTileFrameProps {
   count?: number | string | null;
   /** Atlas Academy 道具图标 URL */
   iconUrl?: string | null;
+  onIconError?: () => void;
   /** Atlas Academy `item.background` 字段（gold / silver / bronze / zero / questClearQPReward / aquaBlue 等） */
   background?: string | null;
   /** 当缺少 background 字段时的分组回退键 */
@@ -31,6 +32,7 @@ export function MaterialTileFrame({
   name,
   count,
   iconUrl,
+  onIconError,
   background,
   fallbackGroup,
   size = 'lg',
@@ -65,6 +67,7 @@ export function MaterialTileFrame({
           <img
             className="fgo-mat__icon"
             src={iconUrl}
+            onError={onIconError}
             alt={name}
             loading="lazy"
             decoding="async"

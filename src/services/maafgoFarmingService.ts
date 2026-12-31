@@ -553,8 +553,8 @@ export async function refreshGameData(
   const res = isTauri()
     ? await invoke<GameDataRefreshResult>('refresh_game_data', { region, force })
     : await apiPost<GameDataRefreshResult>('/game-data/refresh', { region, force });
-  if (res.status === 'updated') {
-    clearMaafgoAssetCache();
+  if (res.status === 'updated' || force) {
+    // Existing image IDs are stable. A catalog revision retries misses without dropping hits.
     await loadBattleCatalog(region, true);
   }
   return res;
@@ -1746,6 +1746,7 @@ export async function openScreencapDir(): Promise<string> {
 }
 
 const tauriAssetSuccessCache = new Map<string, string>();
+const itemRevisions = new WeakMap<Promise<string | null>, number>();
 const tauriAssetInFlight = new Map<string, Promise<string | null>>();
 
 /** 清空桌面端成功图片缓存（切换区服或测试重置时调用） */
@@ -1772,6 +1773,11 @@ export function getMaafgoAssetHttpUrl(
   return `${getApiBase()}/maafgo-asset/${encodeURIComponent(kind)}/${encodeURIComponent(String(id))}?region=${encodeURIComponent(region)}${rev}`;
 }
 
+export function invalidateItemIcon(region: GameDataRegion, id: number, url: string) {
+  const key = `${region}:item:${id}`;
+  if (tauriAssetSuccessCache.get(key) === url) tauriAssetSuccessCache.delete(key);
+}
+
 export async function resolveMaafgoAssetUrl(
   kind: 'apple' | 'servant' | 'equip' | 'mystic' | 'item',
   id: string | number,
@@ -1789,6 +1795,13 @@ export async function resolveMaafgoAssetUrl(
     return hit;
   }
   let inflight = tauriAssetInFlight.get(key);
+  // A request started before the index arrived may still resolve to a miss. Wait for
+  // it, then coalesce one retry for the newer revision rather than racing disk writes.
+  if (inflight && kind === 'item' && revision != null && itemRevisions.get(inflight) !== revision) {
+    const previous = await inflight;
+    if (previous) return previous;
+    inflight = tauriAssetInFlight.get(key);
+  }
   if (!inflight) {
     const load = () =>
       invoke<string | null>('get_maafgo_asset_data_url', {
@@ -1809,6 +1822,7 @@ export async function resolveMaafgoAssetUrl(
       .finally(() => {
         if (tauriAssetInFlight.get(key) === inflight) tauriAssetInFlight.delete(key);
       });
+    if (kind === 'item' && revision != null) itemRevisions.set(inflight, revision);
     tauriAssetInFlight.set(key, inflight);
   }
   return inflight;

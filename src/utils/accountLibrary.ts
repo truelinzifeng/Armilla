@@ -10,6 +10,7 @@ export interface OwnedServant {
   bond_level: number | null;
   bond_limit: number | null;
   level: number | null;
+  atk?: number | null;
   np: number | null;
   grail_count?: number | null;
   is_grand?: boolean;
@@ -85,4 +86,62 @@ export function materialInfo(id: number, name?: string) {
     else if (/[辉輝]石$/.test(label)) group = 'gem';
   }
   return { label, group };
+}
+
+export const accountClassOrder = [
+  'saber',
+  'archer',
+  'lancer',
+  'rider',
+  'caster',
+  'assassin',
+  'berserker',
+  'shielder',
+  'ruler',
+  'avenger',
+  'moonCancer',
+  'alterEgo',
+  'foreigner',
+  'pretender',
+  'beast',
+];
+export type AccountSort = 'bond' | 'level' | 'stars' | 'number' | 'atk';
+
+function numericOrder(a: number | null | undefined, b: number | null | undefined, asc = true) {
+  if (a == null || b == null) return Number(a == null) - Number(b == null);
+  return asc ? a - b : b - a;
+}
+
+export function accountGridRows(
+  rows: OwnedServant[],
+  normalize: (raw: string) => string,
+  onlyGrand: boolean,
+  sort: AccountSort,
+  ascending: boolean,
+  matches: (s: OwnedServant, classKey: string) => boolean,
+) {
+  const pinned: OwnedServant[] = [];
+  const ordinary: OwnedServant[] = [];
+  for (const row of rows) {
+    if (row.is_grand) pinned.push(row);
+    else if (!onlyGrand && matches(row, normalize(row.class))) ordinary.push(row);
+  }
+  const byId = (a: OwnedServant, b: OwnedServant) =>
+    numericOrder(a.collection_no, b.collection_no) || a.id - b.id;
+  const rank = (key: string) => {
+    const i = accountClassOrder.indexOf(key);
+    return i < 0 ? accountClassOrder.length : i;
+  };
+  pinned.sort((a, b) => {
+    const x = normalize(a.class);
+    const y = normalize(b.class);
+    return rank(x) - rank(y) || (x === y ? byId(a, b) : x < y ? -1 : 1);
+  });
+  const field = sort === 'number' ? 'collection_no' : sort === 'stars' ? 'rarity' : sort;
+  ordinary.sort((a, b) => {
+    const order =
+      field === 'bond' ? compareBond(a, b, ascending) : numericOrder(a[field], b[field], ascending);
+    return order || byId(a, b);
+  });
+  return pinned.concat(ordinary);
 }

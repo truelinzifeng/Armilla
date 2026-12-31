@@ -468,6 +468,13 @@ fn parse_atlas_items(raw: &serde_json::Value, is_jp: bool) -> HashMap<String, Ba
     out
 }
 
+// A nonempty but partial export used to suppress all retries until the next Atlas update.
+fn supply_icons_ready(items: &HashMap<String, BattleCatalogItem>) -> bool {
+    ["94065901", "1000", "6999", "7999"].iter().all(|&id| {
+        items.get(id).and_then(|item| item.face_url.as_deref()).is_some_and(is_allowed_atlas_image_url)
+    })
+}
+
 fn build_http_client(timeout_secs: u64) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
@@ -565,7 +572,9 @@ pub fn refresh_game_data_impl(
 
     if !force {
         if let Some(ref c) = existing {
-            if c.hash == remote_hash && c.schema_version >= CATALOG_SCHEMA_VERSION {
+            if c.hash == remote_hash && c.schema_version >= CATALOG_SCHEMA_VERSION
+                && supply_icons_ready(&c.items)
+            {
                 return Ok(GameDataRefreshResult {
                     status: "up_to_date".to_string(),
                     region: reg.to_string(),
@@ -611,11 +620,19 @@ pub fn refresh_game_data_impl(
     let mut items = fetch_json_url(&client, &item_url)
         .map(|v| parse_atlas_items(&v, is_jp))
         .unwrap_or_default();
-    // Keep the previous item data on partial downloads. Retry even if the Atlas hash is unchanged.
-    let has_background = items.values().any(|item| item.background.is_some());
-    if !has_background {
-        if let Some(old) = existing.filter(|c| !c.items.is_empty()) {
-            items = old.items;
+    let complete = supply_icons_ready(&items) && items.values().any(|i| i.background.is_some());
+    if let Some(old) = existing {
+        for (key, prev) in old.items {
+            if let Some(item) = items.get_mut(&key) {
+                if item.face_url.is_none() {
+                    item.face_url = prev.face_url;
+                }
+                if item.background.is_none() {
+                    item.background = prev.background;
+                }
+            } else if !complete {
+                items.insert(key, prev);
+            }
         }
     }
 
@@ -628,7 +645,7 @@ pub fn refresh_game_data_impl(
     };
 
     let snapshot = CachedOnlineRegionCatalog {
-        schema_version: if has_background { CATALOG_SCHEMA_VERSION } else { 1 },
+        schema_version: if complete { CATALOG_SCHEMA_VERSION } else { 1 },
         region: reg.to_string(),
         hash: remote_hash.to_string(),
         updated_at,
@@ -1146,6 +1163,15 @@ fn find_local_bundled_asset(exe_dir: &Path, kind: &str, id: &str, region: &str) 
     None
 }
 
+fn valid_asset_mime(kind: &str, bytes: &[u8]) -> Option<&'static str> {
+    let mime = detect_image_mime(bytes)?;
+    // Atlas item PNGs with a good header but broken payload must not poison subsequent opens.
+    if kind == "item" && mime == "image/png" {
+        tauri::image::Image::from_bytes(bytes).ok()?;
+    }
+    Some(mime)
+}
+
 fn cached_image_path(region_dir: &Path, kind: &str, numeric_id: i64) -> PathBuf {
     region_dir
         .join("images")
@@ -1203,7 +1229,7 @@ pub fn resolve_maafgo_asset_with_source(
     // 2. 区服隔离磁盘缓存
     if img_path.is_file() {
         if let Ok(bytes) = std::fs::read(&img_path) {
-            if let Some(mime) = detect_image_mime(&bytes) {
+            if let Some(mime) = valid_asset_mime(kind, &bytes) {
                 return Some((bytes, mime, "disk_cache"));
             }
         }
@@ -1223,7 +1249,7 @@ pub fn resolve_maafgo_asset_with_source(
     if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
         return None;
     }
-    let mime = detect_image_mime(&bytes)?;
+    let mime = valid_asset_mime(kind, &bytes)?;
     let _ = atomic_write_bytes(&img_path, &bytes);
 
     Some((bytes, mime, "online_backfill"))
@@ -1416,6 +1442,21 @@ mod tests {
         assert!(wire["4"].get("background").is_none());
         let old: BattleCatalogItem = serde_json::from_str(r#"{"name":"legacy"}"#).unwrap();
         assert!(old.background.is_none());
+    }
+
+    #[test]
+    fn incomplete_supply_icons_cannot_skip_refresh() {
+        let mut items = parse_atlas_items(&serde_json::json!([
+            {"id":1000,"name":"A","background":"gold","icon":"https://static.atlasacademy.io/CN/Items/1000.png"},
+            {"id":6999,"name":"B","icon":"https://example.org/6999.png"}
+        ]), false);
+        assert!(!supply_icons_ready(&items));
+        assert!(items["6999"].face_url.is_none());
+        for id in ["6999", "7999", "94065901"] {
+            items.insert(id.to_string(), items["1000"].clone());
+        }
+        assert!(supply_icons_ready(&items));
+        assert!(valid_asset_mime("item", b"\x89PNG\r\n\x1a\n").is_none());
     }
 
     #[test]

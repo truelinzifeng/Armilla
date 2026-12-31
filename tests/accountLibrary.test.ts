@@ -4,6 +4,7 @@ import {
   bondBucket,
   bondBuckets,
   portraitFrame,
+  accountGridRows,
   compareBond,
   matchesOwnership,
   materialInfo,
@@ -72,4 +73,39 @@ test('portrait frames promote only grailed low rarities and prioritize grand', (
   assert.equal(frame(5, 100, 0, true), 'grand_100');
   assert.equal(frame(5, 119, 0, true), 'grand_100');
   assert.equal(frame(3, 120, 20, true), 'grand_120');
+});
+
+test('account grid pins only explicit grand cards before filtered results in stable class order', () => {
+  const card = (id: number, cls: string, is_grand: boolean, atk?: number) => ({
+    ...row(12, 15),
+    id,
+    collection_no: id,
+    class: cls,
+    is_grand,
+    level: 120,
+    atk,
+  });
+  const cards = [
+    card(6, 'unknown', true),
+    card(4, 'archer', true),
+    card(7, 'rider', false),
+    card(5, 'archer', false, 9200),
+    card(3, 'saber', true),
+    card(2, 'saber', false, 9200),
+    card(1, 'rider', false, 10100),
+  ];
+  const grid = (asc: boolean, keys: string[], only = false) =>
+    accountGridRows(
+      cards,
+      (x) => x,
+      only,
+      'atk',
+      asc,
+      (_, key) => !keys.length || keys.includes(key),
+    ).map((x) => x.id);
+  assert.deepEqual(grid(false, []), [3, 4, 6, 1, 2, 5, 7]);
+  assert.deepEqual(grid(true, []), [3, 4, 6, 2, 5, 1, 7]);
+  assert.deepEqual(grid(true, ['saber', 'archer']), [3, 4, 6, 2, 5]);
+  assert.deepEqual(grid(false, ['caster']), [3, 4, 6]);
+  assert.deepEqual(grid(true, [], true), [3, 4, 6]);
 });

@@ -498,33 +498,21 @@
   border-radius: 2px;
 }
 
-/* 分段器：雕石凹槽 + 浮雕白片 + 底部对应主宝石色细脊 */
-.seg {
-  background: #E6E8EF;
-  border-color: #CACDD9;
-  box-shadow: inset 0 1px 2px rgba(17, 20, 34, 0.08);
-}
-.seg__item {
-  color: var(--text-secondary);
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
-.seg__item:hover:not(.active) { color: var(--ink-1); }
-.seg__item.active {
-  background: linear-gradient(180deg, #FFFFFF 0%, #F7F8FC 100%);
-  color: var(--ink-1);
-  font-weight: 700;
-  box-shadow:
-    0 1px 3px rgba(17, 20, 34, 0.13),
-    inset 0 0 0 1px #C0C5D5,
-    inset 0 -2px 0 var(--gem-sapphire);
-}
-[data-armilla-scope="batch"] .seg__item.active {
-  box-shadow:
-    0 1px 3px rgba(17, 20, 34, 0.13),
-    inset 0 0 0 1px #BDD5CE,
-    inset 0 -2px 0 var(--gem-emerald);
-}
-
+/* 互斥选项共享一枚滑动的琉璃片。 */
+.armilla-shell .seg{
+ position:relative;isolation:isolate;display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding:3px;border-radius:8px;border:1px solid #c5c6c6;
+ background:linear-gradient(#e1e1e1,#f0f0f0 45%,#f7f7f7);box-shadow:inset 0 1px 3px #0002,0 1px 0 white;--n:2;--i:0}
+.armilla-shell .seg--3{--n:3}
+.armilla-shell .seg:has(>.active:nth-child(2)){--i:1}
+.armilla-shell .seg:has(>.active:nth-child(3)){--i:2}
+.armilla-shell .seg::before{
+content:"";position:absolute;inset:2px auto 2px 3px;width:calc((100% - 6px)/var(--n));transform:translateX(calc(var(--i)*100%));transition:transform .25s cubic-bezier(.2,.8,.2,1);pointer-events:none;border-radius:6px;
+background:linear-gradient(113deg,transparent 18%,#fff9 28%,#fff3 38%,transparent 47%,#fff7 79%,transparent 87%),radial-gradient(ellipse at 50% 120%,#fff 0%,transparent 65%),linear-gradient(178deg,#fff 0%,#ffffffd6 13%,#ffffff80 43%,#b4d9e35c 50%,#c8e4eb94 83%,white 98%);
+box-shadow:0 0 0 1px #94a8af,0 2px 3px #0003,inset 0 0 0 1px white,inset 0 -3px 4px #73abc276,inset 2px 1px 2px white,inset -2px 0 3px #fff;backdrop-filter:blur(5px)}
+.armilla-shell .seg .seg__item{position:relative;background:none;box-shadow:none;color:#535353;transition:color .2s;border:0}
+.armilla-shell .seg .seg__item.active{color:#172326;text-shadow:0 1px 1px white;font-weight:700}
+.armilla-shell .bond-card .seg__item{height:30px;font-size:13.5px}
+.armilla-shell .ce-card-body .seg__item{min-width:58px}
 /* 通用芯片 & 种火净石标签 */
 .chip {
   border-color: var(--border-strong);
@@ -542,10 +530,10 @@
   box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1.5px 0 rgba(28, 84, 216, 0.22);
 }
 [data-armilla-scope="batch"] .chip.active {
-  background: var(--gem-emerald-ice-bg);
-  border-color: var(--gem-emerald);
-  color: var(--gem-emerald-ink);
-  box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1.5px 0 rgba(12, 132, 102, 0.24);
+  background: linear-gradient(white, #fff1e7);
+  border-color: #cd6044;
+  color: #a32616;
+  box-shadow: inset 0 -2px #b93922, inset 0 0 0 2px white;
 }
 
 .hub-star, .star-tag {
@@ -617,45 +605,6 @@
 }
 
 /* ==================== 页面 1：后勤整理（全页统一哥伦比亚祖母绿宝石体系） ==================== */
-.logistics-rail {
-  background: #F9F9FB;
-  border-right: 1px solid #CFD2DC;
-}
-.rail-item {
-  border-bottom-color: #DCDFE8;
-  border-left-width: 3.5px;
-  color: var(--text-secondary);
-}
-.rail-item:hover {
-  background: #F1F4F3;
-  color: var(--ink-1);
-}
-.rail-item .rail-icon-box {
-  width: 48px;
-  height: 48px;
-  border-radius: 9px;
-  border: 1.25px solid #CACDD9;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F3F4F8 100%);
-  color: #6E7284;
-  box-shadow: inset 0 1px 2px rgba(17, 20, 34, 0.05);
-  transition: border-color 160ms ease, background 160ms ease, color 160ms ease, box-shadow 160ms ease;
-}
-.rail-item:hover .rail-icon-box {
-  border-color: var(--gem-emerald);
-  color: var(--gem-emerald);
-}
-.rail-item.active {
-  background: var(--bg-app);
-  border-left-color: var(--gem-emerald);
-  color: var(--ink-1);
-}
-.rail-item.active .rail-icon-box {
-  background: linear-gradient(155deg, #FFFFFF 0%, var(--gem-emerald-soft) 100%);
-  border-color: var(--gem-emerald);
-  color: var(--gem-emerald);
-  box-shadow: inset 0 1px 0 #FFFFFF, 0 3px 10px rgba(12, 132, 102, 0.14);
-}
-
 /* 无限池咬合箭头圆环：通透白瓷启用面 × 祖母绿聚焦光晕 × 翡翠彗尾流光 */
 .radial-sector__path {
   fill: url(#sectorOnGrad);
@@ -705,10 +654,6 @@
 
 /* 搓丸子与强化从者（统一祖母绿交互呼应） */
 .keep-tile { border-color: var(--border-strong); }
-.keep-tile.counted {
-  border-color: var(--gem-emerald);
-  box-shadow: 0 2px 6px rgba(12, 132, 102, 0.14);
-}
 .keep-tile__art,
 .up-face-lg,
 .ch-stage-thumb {
@@ -721,8 +666,8 @@
   color: var(--ink-1);
 }
 .keep-tile__open-pill:hover {
-  background: var(--gem-emerald);
-  border-color: var(--gem-emerald);
+  background: #a26a19;
+  border-color: #a26a19;
   color: #FFFFFF;
 }
 .keep-tile__rm:hover {
@@ -752,7 +697,6 @@
 .up-gift-pane.on { border-color: #C7CAD6; }
 
 /* ==================== 页面 2：周回刷取（自由舒展 G2-B 浑仪 × 完整进退动态） ==================== */
-.astrolabe-backdrop,
 .armilla-wave-layer,
 .armilla-field-layer {
   position: absolute;
@@ -764,7 +708,6 @@
   justify-content: center;
   z-index: 0;
 }
-.astrolabe-backdrop svg,
 .armilla-wave-layer svg,
 .armilla-field-layer svg {
   width: 100%;
@@ -1176,3 +1119,61 @@
     transition: none !important;
   }
 }
+
+
+.armilla-shell .seg:not(:has(> .active))::before { display: none; }
+.armilla-shell .seg__item:disabled { cursor: not-allowed; opacity: .6; }
+.armilla-shell :is(.seg__item, .switch, .ch-class-filter button, .ch-direction, .rail-item, summary):focus-visible {
+  outline: 2px solid #2456ba; outline-offset: 2px;
+}
+.armilla-shell .rail-item:focus-visible { outline-offset: -4px; }
+.armilla-shell :is(.scheme-hub, .bench-card, .bond-card, .orbit-pedestal, .card, .up-target-card, .up-gift-pane, .ch-ledger, .ch-gallery-shell) {
+  position: relative; border: 0; border-radius: 13px; box-shadow: 0 4px 15px #0000000b, 0 1px 2px #00000010;
+}
+.armilla-shell :is(.scheme-hub, .bench-card, .bond-card, .orbit-pedestal, .card, .up-target-card, .up-gift-pane, .ch-ledger, .ch-gallery-shell)::after {
+  content: ""; pointer-events: none; position: absolute; inset: 0; z-index: 7;
+  border: 30px solid transparent; border-image: url('../assets/armilla-inlay.svg') 30 stretch;
+}
+.armilla-shell .card-title { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-serif); }
+.armilla-shell .card-title::before { content: ""; width: 8px; height: 8px; margin-left: 2px; transform: rotate(45deg);
+  background: linear-gradient(135deg, white, var(--tone, var(--gem-sapphire)) 58%, #211b1960); }
+.armilla-shell [data-armilla-scope="farming"] > .page-scroll {
+  background: radial-gradient(ellipse at 50% 39%,white 10%,#fafafa 53%,#f5f5f5); isolation: isolate;
+}
+.armilla-shell :is(.scheme-hub,.bench-card) .badge { border: 0; background: none; color: #747474; padding: 0; font-size: 13px; }
+.armilla-shell :is(.bond-card__head,.ch-toolbar,.ch-ledger__bar,.scheme-hub__team) { background: linear-gradient(white,#fafafa); border-color: #ddd; }
+.armilla-shell .bench-card { padding: 16px 17px 18px; }
+.armilla-shell .scheme-hub__picker { padding: 16px 17px 13px; }
+.armilla-shell .orbit-dial { transform: translateY(-5px) scale(1.15); }
+.armilla-shell .orbit-dial.running { transform: translateY(-14px) scale(1.295); }
+.armilla-shell .orbit-core { gap: 20px; }
+@media (prefers-reduced-motion:no-preference) {
+  .orbit-armilla-host { animation: armillaDrift 9s ease-in-out infinite alternate; }
+  @keyframes armillaDrift {
+    0% { transform: translate(-3px,3px); }
+    50% { transform: translate(4px,-6px); }
+    100% { transform: translate(1px,2px); }
+  }
+}
+.armilla-shell [data-testid="about-asterloop"]{background:white;border:1px solid #ddd;box-shadow:0 10px 32px #0002;border-radius:12px}
+.armilla-shell [data-testid="about-asterloop"] .modal__head{background:white}
+.armilla-shell [data-testid="about-asterloop"] .btn{background:#fff;color:#222;box-shadow:none;text-shadow:none;border:1px solid #ccc;border-radius:6px}
+.armilla-shell [data-testid="about-asterloop"] .btn:hover{background:#eee}
+.armilla-shell [data-testid="about-asterloop"] .btn--primary{background:#252525;color:white;border-color:#252525}
+.armilla-shell [data-testid="about-asterloop"] .btn:before,.armilla-shell [data-testid="about-asterloop"] .btn:after,.armilla-shell [data-testid="about-asterloop"] .switch:before,.armilla-shell [data-testid="about-asterloop"] .switch:after{display:none}
+.armilla-shell [data-testid="about-asterloop"] .switch{width:36px;height:20px;border-radius:15px;background:#ccc;border:0;box-shadow:none;filter:none}
+.armilla-shell [data-testid="about-asterloop"] .switch[aria-checked=true]{background:#282828}
+.armilla-shell [data-testid="about-asterloop"] .switch:after{display:block;position:absolute;inset:3px auto auto 3px;width:14px;height:14px;border-radius:50%;background:white;opacity:1;transform:none;transition:transform .15s}
+.armilla-shell [data-testid="about-asterloop"] .switch[aria-checked=true]:after{transform:translateX(16px) !important}
+
+.armilla-shell [data-testid="about-asterloop"] .switch:is([aria-checked],:hover) { box-shadow: none; filter: none; }
+.armilla-shell [data-testid="about-asterloop"] .switch[aria-checked=true]:hover { background: #282828; }
+.armilla-shell [data-testid="about-asterloop"] .btn:hover { filter: none; box-shadow: none; transform: none; }
+@media (prefers-reduced-motion:reduce) {
+  .armilla-shell .seg::before, .armilla-shell .seg .seg__item,
+  .armilla-shell [data-testid="about-asterloop"] .switch::after { transition: none; }
+}
+
+.armilla-shell [data-testid="about-asterloop"] .divider { height: 1px; flex: none; background: #e5e5e5; }
+.armilla-shell [data-testid="about-asterloop"] .btn--primary:hover { background: #444; color: white; }
+.armilla-shell .bond-block__tag { border: none; background: none; padding: 0 2px; }

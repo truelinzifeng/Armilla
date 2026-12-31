@@ -18,7 +18,7 @@ export interface FgoCardFrameProps {
   /** 羁绊分桶标识（如 'maxBond' 用于满羁绊高对比角标） */
   bondBucket?: string;
   /** 悬停全名/摘要提示（默认回退为 name） */
-  hoverTip?: string;
+  hoverTip?: false | string;
   /** 卡片密度：large（112px 含底座名牌）| compact（78px 纯图） */
   density?: 'large' | 'compact';
   /** 点击回调（如打开灵基头像切换弹窗） */
@@ -128,7 +128,7 @@ export function FgoCardFrame({
         )}
       </span>
 
-      <span className="fgo-card__hover-tip">{hoverTip ?? name}</span>
+      {hoverTip !== false && <span className="fgo-card__hover-tip">{hoverTip ?? name}</span>}
     </button>
   );
 }

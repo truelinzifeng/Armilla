@@ -417,6 +417,7 @@ export function LotteryPage({ embedded = false }: LotteryPageProps) {
                       <button
                         type="button"
                         role="switch"
+                        data-tone="keep"
                         aria-checked={row.enabled}
                         disabled={isRunning || !collectOn}
                         onClick={() => setOptSwitch(row.optKey, !row.enabled)}
@@ -451,6 +452,7 @@ export function LotteryPage({ embedded = false }: LotteryPageProps) {
                       <button
                         type="button"
                         role="switch"
+                        data-tone="sell"
                         aria-checked={row.enabled}
                         disabled={isRunning || !sellOn}
                         onClick={() => setOptSwitch(row.optKey, !row.enabled)}
@@ -465,6 +467,7 @@ export function LotteryPage({ embedded = false }: LotteryPageProps) {
                     <button
                       type="button"
                       role="switch"
+                      data-tone="sell"
                       aria-checked={qpFullContinue}
                       disabled={isRunning || !sellOn}
                       onClick={() => setOptSwitch(LOTTERY_OPT.QP_FULL, !qpFullContinue)}

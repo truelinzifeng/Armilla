@@ -103,7 +103,16 @@ export const TaskOptionDraft = createContext<{
   setTaskOptionValue: ReturnType<typeof useAppStore.getState>['setTaskOptionValue'];
 } | null>(null);
 
+export interface OptionPresentation {
+  label?: string;
+  description?: string;
+  caseLabels?: Record<string, string>;
+  help?: string;
+  expanded?: boolean;
+}
+
 interface OptionEditorProps {
+  presentation?: OptionPresentation;
   /** 全局作用域下可省略（值读写 store.globalOptionValues） */
   instanceId?: string;
   taskId?: string;
@@ -395,6 +404,7 @@ function InputField({
 }
 
 export function OptionEditor({
+  presentation,
   instanceId = '',
   taskId = '',
   optionKey,
@@ -483,14 +493,14 @@ export function OptionEditor({
 
   const langKey = getInterfaceLangKey(language);
   // 对于 MXU 内置选项，使用 t() 翻译
-  const optionLabel = isMxuOption
+  const optionLabel = presentation?.label ?? (isMxuOption
     ? t(optionDef.label || optionKey)
-    : resolveI18nText(optionDef.label, langKey) || optionKey;
-  const optionDescription = isMxuOption
+    : resolveI18nText(optionDef.label, langKey) || optionKey);
+  const optionDescription = presentation?.description ?? (isMxuOption
     ? optionDef.description
       ? t(optionDef.description)
       : undefined
-    : resolveI18nText(optionDef.description, langKey);
+    : resolveI18nText(optionDef.description, langKey));
   const translations = interfaceTranslations[langKey];
   const currentControllerName = instance?.controllerName || projectInterface?.controller[0]?.name;
   const currentResourceName = instance?.resourceName || projectInterface?.resource[0]?.name;
@@ -568,7 +578,7 @@ export function OptionEditor({
 
   // 当前选项的子选项是否处于折叠状态。
   // 顶层分组（depth 0）缺省折叠，让长选项任务一眼能看全；更深层缺省展开。
-  const collapsedByDefault = !globalScope && depth === 0;
+  const collapsedByDefault = !globalScope && depth === 0 && !presentation?.expanded;
   const isCollapsed = globalScope || draft
     ? localCollapsed
     : (collapsedOptions?.[optionKey] ?? collapsedByDefault);
@@ -651,7 +661,17 @@ export function OptionEditor({
     for (const key of nestedOptionKeys) walk(key, 0, seen);
     return parts.join(' · ');
   };
-  const collapsedSummary = buildCollapsedSummary();
+  const collapsedSummary = presentation ? null : buildCollapsedSummary();
+  const compactDescription = presentation && (
+    <div className="more-option-note">
+      <OptionDescription description={optionDescription} basePath={basePath} translations={translations} />
+      {incompatibleReason && <div className="text-warning">{incompatibleReason}</div>}
+      {presentation.help && <details>
+        <summary>{t('armilla.help')}</summary>
+        <OptionDescription description={presentation.help} basePath={basePath} translations={translations} />
+      </details>}
+    </div>
+  );
 
   // Switch 类型
   if (optionDef.type === 'switch') {
@@ -705,11 +725,11 @@ export function OptionEditor({
               basePath={basePath}
               incompatibleReason={incompatibleReason}
             />
-            <OptionDescription
+            {!presentation && <OptionDescription
               description={optionDescription}
               basePath={basePath}
               translations={translations}
-            />
+            />}
           </div>
           {isCollapsed && collapsedSummary && (
             <span
@@ -724,17 +744,22 @@ export function OptionEditor({
           )}
           {/* 阻止冒泡，避免点击开关时同时触发行的折叠切换 */}
           <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-            <SwitchButton
+            {presentation ? (
+              <button type="button" role="switch" className="switch" aria-label={optionLabel}
+                aria-checked={isChecked} disabled={effectiveDisabled} onClick={handleToggleSwitch} />
+            ) : <SwitchButton
               value={isChecked}
               onChange={handleToggleSwitch}
               disabled={effectiveDisabled}
-            />
+            />}
           </div>
         </div>
+        {compactDescription}
         {caseDescriptions}
         {/* 渲染嵌套选项（可折叠，复用任务标题的 grid 展开动画） */}
         {nestedOptionKeys.length > 0 && (
           <div
+            inert={presentation && isCollapsed ? true : undefined}
             className="grid transition-[grid-template-rows] duration-150 ease-out"
             style={{
               gridTemplateRows: isCollapsed ? '0fr' : '1fr',
@@ -749,6 +774,7 @@ export function OptionEditor({
                     key={nestedKey}
                     instanceId={instanceId}
                     taskId={taskId}
+                    presentation={presentation ? {} : undefined}
                     optionKey={nestedKey}
                     value={allOptionValues[nestedKey]}
                     depth={depth + 1}
@@ -896,6 +922,7 @@ export function OptionEditor({
             checkbox 多选时同一层可能挂多组子项，按 case 分组并标注归属，避免来源混淆 */}
         {nestedOptionKeys.length > 0 && (
           <div
+            inert={presentation && isCollapsed ? true : undefined}
             className="grid transition-[grid-template-rows] duration-150 ease-out"
             style={{
               gridTemplateRows: isCollapsed ? '0fr' : '1fr',
@@ -919,6 +946,7 @@ export function OptionEditor({
                         key={`${group.caseName}:${nestedKey}`}
                         instanceId={instanceId}
                         taskId={taskId}
+                        presentation={presentation ? {} : undefined}
                         optionKey={nestedKey}
                         value={allOptionValues[nestedKey]}
                         depth={depth + 1}
@@ -1063,11 +1091,11 @@ export function OptionEditor({
             basePath={basePath}
             incompatibleReason={incompatibleReason}
           />
-          <OptionDescription
+          {!presentation && <OptionDescription
             description={optionDescription}
             basePath={basePath}
             translations={translations}
-          />
+          />}
         </div>
         {isCollapsed && collapsedSummary && (
           <span
@@ -1092,7 +1120,7 @@ export function OptionEditor({
               : resolveI18nText(caseItem.label, langKey) || caseItem.name;
             return {
               value: caseItem.name,
-              label,
+              label: presentation?.caseLabels?.[caseItem.name] ?? label,
               icon: caseItem.icon,
             };
           })}
@@ -1143,10 +1171,12 @@ export function OptionEditor({
           </span>
         </div>
       )}
+      {compactDescription}
       {caseDescriptions}
       {/* 渲染嵌套选项（可折叠，复用任务标题的 grid 展开动画） */}
       {nestedOptionKeys.length > 0 && (
         <div
+          inert={presentation && isCollapsed ? true : undefined}
           className="grid transition-[grid-template-rows] duration-150 ease-out"
           style={{
             gridTemplateRows: isCollapsed ? '0fr' : '1fr',
@@ -1161,6 +1191,7 @@ export function OptionEditor({
                   key={nestedKey}
                   instanceId={instanceId}
                   taskId={taskId}
+                  presentation={presentation ? {} : undefined}
                   optionKey={nestedKey}
                   value={allOptionValues[nestedKey]}
                   depth={depth + 1}

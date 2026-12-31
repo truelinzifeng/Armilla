@@ -414,6 +414,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                         type="button"
                         disabled={isRunning}
                         onClick={() => setSelect(FP_CE_OPT.CE_STAR, star)}
+                        aria-pressed={ceStar === star}
                         className={`seg__item${ceStar === star ? ' active' : ''}`}
                       >
                         {star}★
@@ -468,7 +469,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
               <button
                 type="button"
                 role="switch"
-                aria-checked={storeExp5On}
+                data-tone="keep" aria-checked={storeExp5On}
                 disabled={isRunning}
                 onClick={toggleStore5}
                 className="switch"
@@ -481,7 +482,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
               <button
                 type="button"
                 role="switch"
-                aria-checked={sellExp4On}
+                data-tone="sell" aria-checked={sellExp4On}
                 disabled={isRunning}
                 onClick={() => toggleSellExp('4')}
                 className="switch"
@@ -494,7 +495,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
               <button
                 type="button"
                 role="switch"
-                aria-checked={sellExp5On}
+                data-tone="sell" aria-checked={sellExp5On}
                 disabled={isRunning}
                 onClick={() => toggleSellExp('5')}
                 className="switch"
@@ -534,6 +535,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                         type="button"
                         disabled={isRunning}
                         onClick={() => handleBatchSizeChange(sz)}
+                        aria-pressed={fpBatchSize === sz}
                         className={`seg__item${fpBatchSize === sz ? ' active' : ''}`}
                       >
                         {sz} 抽
@@ -549,6 +551,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                       type="button"
                       disabled={isRunning}
                       onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'left')}
+                      aria-pressed={fpDirection === 'left'}
                       className={`seg__item${fpDirection === 'left' ? ' active' : ''}`}
                     >
                       向左
@@ -557,6 +560,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                       type="button"
                       disabled={isRunning}
                       onClick={() => setSelect(FP_CE_OPT.FP_DIRECTION, 'right')}
+                      aria-pressed={fpDirection === 'right'}
                       className={`seg__item${fpDirection === 'right' ? ' active' : ''}`}
                     >
                       向右
@@ -609,7 +613,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={keepTargetsOn}
+                      data-tone="keep" aria-checked={keepTargetsOn}
                       disabled={isRunning || fpBatchSize === '100'}
                       onClick={() => {
                         const next = !keepTargetsOn;
@@ -730,7 +734,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                         <button
                           type="button"
                           role="switch"
-                          aria-checked={keepAllStopOn}
+                          data-tone="keep" aria-checked={keepAllStopOn}
                           disabled={isRunning || !canUseStopWhenAllMet}
                           onClick={() =>
                             setSelect(FP_CE_OPT.KEEP_ALL_STOP, keepAllStopOn ? 'off' : 'on')
@@ -787,6 +791,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                 <div className="seg">
                   <button
                     type="button"
+                    aria-pressed={pickerKind === 'servant'}
                     className={`seg__item${pickerKind === 'servant' ? ' active' : ''}`}
                     onClick={() => setPickerKind('servant')}
                   >
@@ -794,6 +799,7 @@ export function FpCePage({ embedded = false }: FpCePageProps) {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={pickerKind === 'equip'}
                     className={`seg__item${pickerKind === 'equip' ? ' active' : ''}`}
                     onClick={() => setPickerKind('equip')}
                   >

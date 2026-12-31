@@ -20,7 +20,10 @@ import {
 } from '@/services/maafgoFarmingService';
 import { taskStartService } from '@/services/taskStartService';
 import { isTeapotHiddenForTask, TEAPOT_OPT_KEY } from '@/utils/supportSearchPolicy';
-import { OptionEditor } from '@/components/OptionEditor';
+import type { SelectedTask } from '@/types/interface';
+import { useTranslation } from 'react-i18next';
+import { createDefaultOptionValue } from '@/stores/helpers';
+import { OptionEditor, type OptionPresentation } from '@/components/OptionEditor';
 import { BattleEditorEmbed } from './BattleEditorEmbed';
 import '@/styles/armilla-logistics.css';
 
@@ -34,6 +37,7 @@ const REQUIRED_MORE_TASKS = [
 ] as const;
 
 export function MorePage() {
+  const { t } = useTranslation();
   const instance = useAppStore((s) => s.getActiveInstance());
   const projectInterface = useAppStore((s) => s.projectInterface);
   const addTaskToInstance = useAppStore((s) => s.addTaskToInstance);
@@ -82,11 +86,11 @@ export function MorePage() {
       const list = await listBattleSchemes();
       setSchemes(list);
     } catch {
-      // 忽略首次读取失败，允许后续刷新
+      toast.error(t('armilla.schemeError'));
     } finally {
       setSchemesLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void refreshSchemes();
@@ -107,10 +111,7 @@ export function MorePage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [trialModalOpen]);
 
-  const validSchemes = useMemo(
-    () => schemes.filter((item) => !item.parseError),
-    [schemes],
-  );
+  const validSchemes = useMemo(() => schemes.filter((item) => !item.parseError), [schemes]);
 
   if (!instance || !projectInterface) {
     return (
@@ -118,7 +119,12 @@ export function MorePage() {
         className="armilla-more-root"
         data-armilla-scope="more"
         data-testid="page-more"
-        style={{ alignItems: 'center', justifyContent: 'center', padding: 24, color: 'var(--text-muted)' }}
+        style={{
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 24,
+          color: 'var(--text-muted)',
+        }}
       >
         暂无可用功能配置。
       </div>
@@ -142,8 +148,7 @@ export function MorePage() {
   );
 
   // 2. 自动主线物语
-  const storyTask =
-    instance.selectedTasks.find((t) => t.taskName === MAIN_STORY_TASK_NAME) ?? null;
+  const storyTask = instance.selectedTasks.find((t) => t.taskName === MAIN_STORY_TASK_NAME) ?? null;
   const storyDef = projectInterface.task.find((t) => t.name === MAIN_STORY_TASK_NAME);
   const storyOptions = (storyDef?.option ?? []).filter(
     (optKey) => !(optKey === TEAPOT_OPT_KEY && isTeapotHiddenForTask(MAIN_STORY_TASK_NAME)),
@@ -153,9 +158,7 @@ export function MorePage() {
   const mapNavTasks = instance.selectedTasks.filter((t) => t.taskName === MAP_NAV_TASK_NAME);
   const preferredStoryNavId = customFeatureNavTaskIds[MAIN_STORY_TASK_NAME];
   const mapNavTask =
-    (preferredStoryNavId
-      ? mapNavTasks.find((t) => t.id === preferredStoryNavId)
-      : undefined) ??
+    (preferredStoryNavId ? mapNavTasks.find((t) => t.id === preferredStoryNavId) : undefined) ??
     mapNavTasks[0] ??
     null;
   const mapNavDef = projectInterface.task.find((t) => t.name === MAP_NAV_TASK_NAME);
@@ -170,6 +173,103 @@ export function MorePage() {
   const selectedFormationScheme = formationTask
     ? readChaldeaScheme(formationTask.optionValues ?? {}, validSchemes)
     : undefined;
+
+  const valueOf = (task: SelectedTask, key: string) => {
+    const definition = projectInterface.option?.[key];
+    return task.optionValues[key] ?? (definition && createDefaultOptionValue(definition));
+  };
+  const checked = (task: SelectedTask, key: string) => {
+    const value = valueOf(task, key);
+    return value?.type === 'switch' && value.value;
+  };
+  const schemeKey = (task: SelectedTask) =>
+    task.taskName === MAIN_STORY_TASK_NAME ? FARMING_OPT.USE_CHALDEA : '幕间与强化-使用Chaldea队伍';
+  const missingScheme = (task: SelectedTask | null, keys: string[]) =>
+    Boolean(
+      task &&
+      keys.includes(schemeKey(task)) &&
+      checked(task, schemeKey(task)) &&
+      !readChaldeaScheme(task.optionValues, validSchemes),
+    );
+
+  const renderOptions = (task: SelectedTask, keys: string[]) => {
+    const story = task.taskName === MAIN_STORY_TASK_NAME;
+    const formation = task.taskName === CHALDEA_FORMATION_TASK_NAME;
+    const stones = '主线-是否自动使用灵脉石';
+    const display: Record<string, OptionPresentation> = formation
+      ? {
+          [FARMING_OPT.AUTO_SUPPORT_REPLACE]: {
+            label: t('armilla.replace'),
+            description: t('armilla.replaceHint'),
+          },
+          [FARMING_OPT.AUTO_EQUIP_SWITCH]: { label: t('armilla.equip'), expanded: true },
+          [FARMING_OPT.AUTO_FILL_BOND]: {
+            label: t('armilla.fill'),
+            description: t('armilla.fillHint'),
+          },
+        }
+      : {
+          ...(story
+            ? {
+                '主线物语-选择物语': {},
+                [stones]: { label: t('armilla.stones') },
+                '主线-灵脉石不足时退出重进': {
+                  label: t('armilla.retry'),
+                  description: t(
+                    checked(task, stones) ? 'armilla.retryStones' : 'armilla.retryStory',
+                  ),
+                },
+              }
+            : {
+                [FARMING_OPT.SKIP_STORY]: { label: t('armilla.skip') },
+                [task.taskName === INTERLUDE_TASK_NAME
+                  ? '幕间-自动处理编队限制'
+                  : '强化-自动处理编队限制']: { label: t('armilla.limit') },
+                '幕间-战败后自动退出重进': {
+                  label: t('armilla.retry'),
+                  description: t('armilla.retryHint'),
+                },
+              }),
+          [FARMING_OPT.APPLE]: { label: t('armilla.apple') },
+          [schemeKey(task)]: {
+            label: t('armilla.scheme'),
+            description: t('armilla.links'),
+            help: t('armilla.schemeHint'),
+          },
+          [FARMING_OPT.BOND_MAX_STOP]: { label: t('armilla.stopFull') },
+          [FARMING_OPT.BOND_NINE_STOP]: { label: t('armilla.stopNine') },
+          [FARMING_OPT.STRATEGY]: {
+            description: '',
+            help: t('armilla.strategyHint'),
+            caseLabels: { editor: t('armilla.inherit') },
+          },
+        };
+    const frequent = (key: string) =>
+      Object.prototype.hasOwnProperty.call(display, key) && key !== FARMING_OPT.STRATEGY;
+    const extra = keys.filter((key) => !frequent(key));
+    const editor = (key: string) => (
+      <OptionEditor
+        key={task.id + '-' + key}
+        instanceId={instance.id}
+        taskId={task.id}
+        optionKey={key}
+        value={valueOf(task, key)}
+        presentation={display[key] ?? {}}
+        disabled={isRunning}
+      />
+    );
+    return (
+      <div className="more-card__options mg-option-panel" key={task.id}>
+        {keys.filter(frequent).map(editor)}
+        {extra.length > 0 && (
+          <details className="more-extra">
+            <summary>{t('armilla.extra')}</summary>
+            {extra.map(editor)}
+          </details>
+        )}
+      </div>
+    );
+  };
 
   const applyFormationScheme = (scheme: BattleSchemeSummary) => {
     if (!formationTask || isRunning) return;
@@ -289,10 +389,11 @@ export function MorePage() {
 
               <div className="more-card__body">
                 <div className="param-row">
-                  <span className="param-row__label">先自动地图导航</span>
+                  <span className="param-row__label">{t('armilla.nav')}</span>
                   <button
                     type="button"
                     role="switch"
+                    aria-label={t('armilla.nav')}
                     aria-checked={interludeMergePrefs.navigateFirst}
                     disabled={isRunning}
                     onClick={() =>
@@ -302,26 +403,19 @@ export function MorePage() {
                   />
                 </div>
 
-                {interludeTask && interludeOptions.length > 0 && (
-                  <div className="more-card__options mg-option-panel">
-                    {interludeOptions.map((optKey) => (
-                      <OptionEditor
-                        key={`${interludeTask.id}-${optKey}`}
-                        instanceId={instance.id}
-                        taskId={interludeTask.id}
-                        optionKey={optKey}
-                        disabled={isRunning}
-                      />
-                    ))}
-                  </div>
-                )}
+                {interludeTask && renderOptions(interludeTask, interludeOptions)}
               </div>
 
               <div className="more-card__foot">
+                {!isRunning && missingScheme(interludeTask, interludeOptions) && (
+                  <span role="status">{t('armilla.invalidScheme')}</span>
+                )}
                 <button
                   type="button"
                   data-testid="more-start-interlude-strengthen"
-                  disabled={!isRunning && !interludeTask}
+                  disabled={
+                    !isRunning && (!interludeTask || missingScheme(interludeTask, interludeOptions))
+                  }
                   onClick={() => runMoreFeature(INTERLUDE_STRENGTHEN_KEY)}
                   className={
                     isRunning
@@ -342,10 +436,11 @@ export function MorePage() {
 
               <div className="more-card__body">
                 <div className="param-row">
-                  <span className="param-row__label">先自动地图导航</span>
+                  <span className="param-row__label">{t('armilla.nav')}</span>
                   <button
                     type="button"
                     role="switch"
+                    aria-label={t('armilla.nav')}
                     aria-checked={storyNavigateFirst}
                     disabled={isRunning || !mapNavTask}
                     onClick={() =>
@@ -355,40 +450,37 @@ export function MorePage() {
                   />
                 </div>
 
-                {storyNavigateFirst && mapNavTask && mapNavDef?.option && mapNavDef.option.length > 0 && (
-                  <div className="more-card__subblock mg-option-panel">
-                    {mapNavDef.option.map((optKey) => (
-                      <OptionEditor
-                        key={`story-nav-${mapNavTask.id}-${optKey}`}
-                        instanceId={instance.id}
-                        taskId={mapNavTask.id}
-                        optionKey={optKey}
-                        disabled={isRunning}
-                      />
-                    ))}
-                  </div>
-                )}
+                {!mapNavTask && <span role="status">{t('armilla.noMap')}</span>}
+                {storyNavigateFirst &&
+                  mapNavTask &&
+                  mapNavDef?.option &&
+                  mapNavDef.option.length > 0 && (
+                    <div className="more-card__subblock mg-option-panel">
+                      {mapNavDef.option.map((optKey) => (
+                        <OptionEditor
+                          key={`story-nav-${mapNavTask.id}-${optKey}`}
+                          instanceId={instance.id}
+                          taskId={mapNavTask.id}
+                          value={valueOf(mapNavTask, optKey)}
+                          presentation={{}}
+                          optionKey={optKey}
+                          disabled={isRunning}
+                        />
+                      ))}
+                    </div>
+                  )}
 
-                {storyTask && storyOptions.length > 0 && (
-                  <div className="more-card__options mg-option-panel">
-                    {storyOptions.map((optKey) => (
-                      <OptionEditor
-                        key={`${storyTask.id}-${optKey}`}
-                        instanceId={instance.id}
-                        taskId={storyTask.id}
-                        optionKey={optKey}
-                        disabled={isRunning}
-                      />
-                    ))}
-                  </div>
-                )}
+                {storyTask && renderOptions(storyTask, storyOptions)}
               </div>
 
               <div className="more-card__foot">
+                {!isRunning && missingScheme(storyTask, storyOptions) && (
+                  <span role="status">{t('armilla.invalidScheme')}</span>
+                )}
                 <button
                   type="button"
                   data-testid="more-start-main-story"
-                  disabled={!isRunning && !storyTask}
+                  disabled={!isRunning && (!storyTask || missingScheme(storyTask, storyOptions))}
                   onClick={() => runMoreFeature(MAIN_STORY_TASK_NAME)}
                   className={
                     isRunning
@@ -444,7 +536,7 @@ export function MorePage() {
                 </div>
 
                 <div className="more-card__body">
-                  <div className="param-row">
+                  <div className="param-row more-local">
                     <span className="param-row__label">本地方案</span>
                     <select
                       className="select"
@@ -465,24 +557,20 @@ export function MorePage() {
                         </option>
                       ))}
                     </select>
+                    {schemes.some((scheme) => scheme.parseError) && (
+                      <span role="alert" className="text-warning">
+                        {t('armilla.parseError')}
+                      </span>
+                    )}
                   </div>
 
-                  {formationTask && formationOptions.length > 0 && (
-                    <div className="more-card__options mg-option-panel">
-                      {formationOptions.map((optKey) => (
-                        <OptionEditor
-                          key={`${formationTask.id}-${optKey}`}
-                          instanceId={instance.id}
-                          taskId={formationTask.id}
-                          optionKey={optKey}
-                          disabled={isRunning}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  {formationTask && renderOptions(formationTask, formationOptions)}
                 </div>
 
                 <div className="more-card__foot">
+                  {!isRunning && !selectedFormationScheme && (
+                    <span role="status">{t('armilla.invalidScheme')}</span>
+                  )}
                   <button
                     type="button"
                     data-testid="more-start-chaldea-formation"

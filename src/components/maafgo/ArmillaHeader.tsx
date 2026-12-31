@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import armillaMiniIcon from '@/assets/armilla-mini-icon.svg';
@@ -9,6 +9,7 @@ import {
   subscribeAsterloopUpdateStatus,
 } from '@/services/asterloopUpdateService';
 import { selectArmillaPage, useAppStore } from '@/stores/appStore';
+import type { BatchPage } from '@/utils/featureNavigation';
 import { loggers } from '@/utils/logger';
 import { isTauri } from '@/utils/paths';
 
@@ -1013,10 +1014,25 @@ export function ArmillaHeader({ connOpen, onToggleConn, onOpenInfo }: ArmillaHea
           ? 'more'
           : 'farming';
 
+  const returnPage = useRef<Exclude<TopNavTarget, 'more'>>('farming');
+  const returnBatch = useRef<BatchPage>('lottery');
+  const navigate = (target: TopNavTarget) => {
+    if (target === 'more' && activeTopPage !== 'more') {
+      returnPage.current = activeTopPage;
+      returnBatch.current = useAppStore.getState().activeBatchPage ?? 'lottery';
+    }
+    if (target === 'batch' && armillaPage === 'more') {
+      useAppStore.getState().setActiveBatchPage(returnBatch.current);
+    } else {
+      setActiveFeaturePage(target);
+    }
+  };
+
   const switchTopPage = (target: TopNavTarget) => {
     setUtilityPanel(null);
+    if (target === 'more' && armillaPage === 'more') target = returnPage.current;
     if (target === activeTopPage && armillaPage !== 'custom') return;
-    if (activeTopPage === 'farming' && battleEditorDirty) {
+    if (battleEditorDirty) {
       setPendingNavTarget(target);
       return;
     }
@@ -1025,7 +1041,7 @@ export function ArmillaHeader({ connOpen, onToggleConn, onOpenInfo }: ArmillaHea
         id: 'armilla-running-nav-hint',
       });
     }
-    setActiveFeaturePage(target);
+    navigate(target);
   };
 
   return (
@@ -1230,14 +1246,14 @@ export function ArmillaHeader({ connOpen, onToggleConn, onOpenInfo }: ArmillaHea
       <ConfirmDialog
         open={pendingNavTarget !== null}
         title="编队编辑器有未保存修改"
-        message="当前方案修改尚未保存，离开「周回刷取」将丢弃未保存内容。"
+        message={t('armilla.leaveEditor')}
         confirmText="放弃并切换"
         cancelText="留在此页"
         destructive
         onConfirm={() => {
           if (pendingNavTarget) {
             setBattleEditorDirty(false);
-            setActiveFeaturePage(pendingNavTarget);
+            navigate(pendingNavTarget);
           }
           setPendingNavTarget(null);
         }}

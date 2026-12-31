@@ -207,6 +207,7 @@ export function InfoModal({ open, onClose }: InfoModalProps) {
               <span className="param-row__label">{t('info.auto')}</span>
               <button
                 type="button"
+                aria-label={t('info.auto')}
                 role="switch"
                 aria-checked={update.autoUpdate}
                 className="switch"
@@ -261,6 +262,7 @@ export function InfoModal({ open, onClose }: InfoModalProps) {
               <span className="param-row__label">{t('settings.minimizeToTray')}</span>
               <button
                 type="button"
+                aria-label={t('settings.minimizeToTray')}
                 role="switch"
                 aria-checked={minimizeToTray}
                 disabled={!desktop}
@@ -273,6 +275,7 @@ export function InfoModal({ open, onClose }: InfoModalProps) {
               <span className="param-row__label">{t('settings.singleInstance')}</span>
               <button
                 type="button"
+                aria-label={t('settings.singleInstance')}
                 role="switch"
                 aria-checked={singleInstance}
                 disabled={!desktop}
@@ -285,6 +288,7 @@ export function InfoModal({ open, onClose }: InfoModalProps) {
               <span className="param-row__label">{t('settings.autoClearLogsOnLaunch')}</span>
               <button
                 type="button"
+                aria-label={t('settings.autoClearLogsOnLaunch')}
                 role="switch"
                 aria-checked={autoClearLogs}
                 className="switch"

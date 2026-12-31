@@ -33,48 +33,12 @@ export function useArmillaOrbitRefs() {
 }
 
 /**
- * 周回刷取页底层星象仪基准线 + 3 环波状脉冲层 + 4 层三维全画布展翼星轨场（z-index: 0）。
+ * 周回刷取页底层3 环波状脉冲层 + 4 层三维全画布展翼星轨场（z-index: 0）。
  * 应直接挂载于 `[data-armilla-scope="farming"]` 容器内部。
  */
 export function ArmillaOrbitBackdrop({ fieldRef, waveRef }: ArmillaOrbitBackdropProps) {
   return (
     <>
-      <div className="astrolabe-backdrop" aria-hidden="true">
-        <svg viewBox="0 0 1080 620" preserveAspectRatio="xMidYMid slice">
-          <circle
-            cx="540"
-            cy="212"
-            r="144"
-            fill="none"
-            stroke="rgba(130, 126, 114, 0.17)"
-            strokeWidth="1"
-            strokeDasharray="2.5 6"
-          />
-          <circle
-            cx="540"
-            cy="212"
-            r="260"
-            fill="none"
-            stroke="rgba(130, 126, 114, 0.11)"
-            strokeWidth="1"
-          />
-          <line
-            x1="96"
-            y1="212"
-            x2="984"
-            y2="212"
-            stroke="rgba(130, 126, 114, 0.13)"
-            strokeWidth="1"
-          />
-          <g stroke="rgba(130, 126, 114, 0.22)" strokeWidth="1">
-            <line x1="540" y1="54" x2="540" y2="68" />
-            <line x1="540" y1="356" x2="540" y2="370" />
-            <line x1="280" y1="206" x2="280" y2="218" />
-            <line x1="800" y1="206" x2="800" y2="218" />
-          </g>
-        </svg>
-      </div>
-
       <div className="armilla-wave-layer" ref={waveRef} aria-hidden="true">
         <svg viewBox="0 0 1080 620" preserveAspectRatio="xMidYMid slice">
           <circle

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LOGISTICS_BRIEFING_EVENT } from '@/services/runHistoryService';
 import type { LogisticsRunBriefing } from '@/services/runBriefingParser';
 import { RunBriefingModal } from './RunBriefingModal';
 import { selectArmillaPage, useAppStore } from '@/stores/appStore';
-import { AccountLibraryPage } from './AccountLibraryPage';
+import { AccountLibraryPage, type LibraryView } from './AccountLibraryPage';
 import { ArmillaHeader } from './ArmillaHeader';
 import { ConnectionPopover } from './ConnectionPopover';
 import { CustomFeaturePage } from './CustomFeaturePage';
@@ -34,6 +34,21 @@ export function MaafgoWorkspace() {
   const toggleUtilityPanel = useAppStore((s) => s.toggleUtilityPanel);
   const setUtilityPanel = useAppStore((s) => s.setUtilityPanel);
 
+  // Keep only view state between visits. Inactive pages must release their listeners.
+  const libraryViews = useRef(new Map<string, LibraryView>());
+  const body = useRef<HTMLElement>(null);
+  const positions = useRef(new Map<string, number>());
+  const batch = useAppStore((s) => s.activeBatchPage);
+  const pageKey = armillaPage === 'batch' ? (batch ?? 'lottery') : armillaPage;
+  useLayoutEffect(() => {
+    const scroll = body.current?.querySelector('.page-scroll');
+    if (!scroll) return;
+    scroll.scrollTop = positions.current.get(pageKey) ?? 0;
+    const save = () => positions.current.set(pageKey, scroll.scrollTop);
+    scroll.addEventListener('scroll', save);
+    return () => scroll.removeEventListener('scroll', save);
+  }, [pageKey]);
+
   const renderContent = () => {
     switch (armillaPage) {
       case 'farming':
@@ -43,7 +58,7 @@ export function MaafgoWorkspace() {
       case 'fp_ce':
         return <LogisticsWorkspace />;
       case 'account':
-        return <AccountLibraryPage />;
+        return <AccountLibraryPage views={libraryViews.current} />;
       case 'custom':
         return <CustomFeaturePage featureKey={activeCustomFeatureKey} />;
       case 'more':
@@ -52,7 +67,28 @@ export function MaafgoWorkspace() {
   };
 
   return (
-    <div className="armilla-shell">
+    <div
+      className="armilla-shell"
+      onKeyDown={(event) => {
+        const button = event.target;
+        if (!(button instanceof HTMLButtonElement) || !button.matches('.seg > .seg__item')) return;
+        const items = Array.from(
+          button.parentElement!.querySelectorAll<HTMLButtonElement>('button:enabled'),
+        );
+        const i = items.indexOf(button);
+        const index = (
+          { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: items.length - 1 } as Record<
+            string,
+            number
+          >
+        )[event.key];
+        if (index == null || !items.length) return;
+        event.preventDefault();
+        const next = items[(index + items.length) % items.length];
+        next.focus();
+        next.click();
+      }}
+    >
       <ArmillaHeader
         connOpen={utilityPanel === 'connection'}
         onToggleConn={() => toggleUtilityPanel('connection')}
@@ -69,7 +105,9 @@ export function MaafgoWorkspace() {
 
       <InfoModal open={infoOpen} onClose={() => setInfoOpen(false)} />
 
-      <main className="armilla-workspace-body">{renderContent()}</main>
+      <main ref={body} className="armilla-workspace-body">
+        {renderContent()}
+      </main>
       <RunBriefingModal briefing={briefing} onClose={() => setBriefing(null)} />
     </div>
   );

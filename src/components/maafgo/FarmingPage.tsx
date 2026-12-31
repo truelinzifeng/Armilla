@@ -948,6 +948,7 @@ export function FarmingPage() {
                         data-active={bondPolicy.rotationSource === 'inherit'}
                         disabled={isRunning}
                         onClick={() => handleSetRotationSource('inherit')}
+                        role="radio" aria-checked={bondPolicy.rotationSource === 'inherit'}
                         className={`seg__item${bondPolicy.rotationSource === 'inherit' ? ' active' : ''}`}
                         style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
                       >
@@ -959,6 +960,7 @@ export function FarmingPage() {
                         data-active={bondPolicy.rotationSource === 'custom'}
                         disabled={isRunning}
                         onClick={() => handleSetRotationSource('custom')}
+                        role="radio" aria-checked={bondPolicy.rotationSource === 'custom'}
                         className={`seg__item${bondPolicy.rotationSource === 'custom' ? ' active' : ''}`}
                         style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
                       >
@@ -1223,6 +1225,7 @@ export function FarmingPage() {
                                   data-active={active}
                                   disabled={isRunning}
                                   onClick={() => handleSelectTenPlusAction(opt.value)}
+                                  role="radio" aria-checked={active}
                                   className={`seg__item${active ? ' active' : ''}`}
                                 >
                                   {opt.label}
@@ -1285,6 +1288,7 @@ export function FarmingPage() {
                                   data-active={active}
                                   disabled={isRunning}
                                   onClick={() => handleSelectNineAction(opt.value)}
+                                  role="radio" aria-checked={active}
                                   className={`seg__item${active ? ' active' : ''}`}
                                 >
                                   {opt.label}

@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, FileUp } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, FileUp } from 'lucide-react';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { openUrl } from '@tauri-apps/plugin-opener';
 
@@ -20,6 +28,8 @@ import {
   loadBattleCatalog,
   resolveGameDataRegion,
   resolveMaafgoAssetUrl,
+  invalidateItemIcon,
+  refreshGameData,
   type GameDataRegion,
   type BattleDisplayCatalog,
 } from '@/services/maafgoFarmingService';
@@ -28,7 +38,9 @@ import {
   bondBuckets,
   portraitFrame,
   type BondBucket,
-  compareBond,
+  accountGridRows,
+  accountClassOrder,
+  type AccountSort,
   materialInfo,
   type AccountSnapshot,
   type OwnedServant,
@@ -80,7 +92,24 @@ function formatImportedAt(iso: string): string {
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export function AccountLibraryPage() {
+export interface LibraryView {
+  view: 'servants' | 'items';
+  bond: BondBucket | '';
+  svtSearch: string;
+  svtClass: string[];
+  svtStars: string;
+  svtGrand: boolean;
+  svtSort: AccountSort;
+  ascending: boolean;
+  itemSearch: string;
+  itemCategory: string;
+  itemSort: string;
+  expanded: boolean;
+}
+
+type LibraryProps = { views?: Map<string, LibraryView> };
+
+export function AccountLibraryPage({ views }: LibraryProps) {
   const region = useAppStore((s) => {
     const inst = s.getActiveInstance();
     return resolveGameDataRegion(
@@ -89,10 +118,11 @@ export function AccountLibraryPage() {
         s.projectInterface?.resource[0]?.name,
     );
   });
-  return <Library key={region} region={region} />;
+  return <Library views={views} key={region} region={region} />;
 }
 
-function Library({ region }: { region: GameDataRegion }) {
+function Library({ region, views }: LibraryProps & { region: GameDataRegion }) {
+  const saved = views?.get(region);
   const { t } = useTranslation();
   const { snapshot, perform, report, tools, loadTools, loading, phase, stage, error, storageCode } =
     useAccountLibrary(region);
@@ -119,22 +149,56 @@ function Library({ region }: { region: GameDataRegion }) {
 
   const revision = useSyncExternalStore(subscribeBattleCatalog, getBattleCatalogRevision);
   const [catalog, setCatalog] = useState<BattleDisplayCatalog | null>(null);
-  const [view, setView] = useState<'servants' | 'items'>('servants');
-  const [bond, setBond] = useState<BondBucket | ''>('');
+  const [view, setView] = useState<'servants' | 'items'>(saved?.view ?? 'servants');
+  const [bond, setBond] = useState<BondBucket | ''>(saved?.bond ?? '');
   const [density, setDensity] = useState<ChaldeaDensity>(readInitialDensity);
   const desktop = isTauri();
 
   // Servant filter states (lifted here so toolbar & wall share one unified header)
-  const [svtSearch, setSvtSearch] = useState('');
-  const [svtClass, setSvtClass] = useState('');
-  const [svtStars, setSvtStars] = useState('');
-  const [svtGrand, setSvtGrand] = useState(false);
-  const [svtSort, setSvtSort] = useState('bondDesc');
+  const [svtSearch, setSvtSearch] = useState(saved?.svtSearch ?? '');
+  const [svtClass, setSvtClass] = useState<string[]>(saved?.svtClass ?? []);
+  const [svtStars, setSvtStars] = useState(saved?.svtStars ?? '');
+  const [svtGrand, setSvtGrand] = useState(saved?.svtGrand ?? false);
+  const [svtSort, setSvtSort] = useState<AccountSort>(saved?.svtSort ?? 'bond');
+  const [ascending, setAscending] = useState(saved?.ascending ?? false);
+  const [expanded, setExpanded] = useState(saved?.expanded ?? false);
 
   // Item filter states
-  const [itemSearch, setItemSearch] = useState('');
-  const [itemCategory, setItemCategory] = useState('');
-  const [itemSort, setItemSort] = useState('standard');
+  const [itemSearch, setItemSearch] = useState(saved?.itemSearch ?? '');
+  const [itemCategory, setItemCategory] = useState(saved?.itemCategory ?? '');
+  const [itemSort, setItemSort] = useState(saved?.itemSort ?? 'standard');
+
+  useLayoutEffect(() => {
+    views?.set(region, {
+      view,
+      bond,
+      svtSearch,
+      svtClass,
+      svtStars,
+      svtGrand,
+      svtSort,
+      ascending,
+      itemSearch,
+      itemCategory,
+      itemSort,
+      expanded,
+    });
+  }, [
+    views,
+    region,
+    view,
+    bond,
+    svtSearch,
+    svtClass,
+    svtStars,
+    svtGrand,
+    svtSort,
+    ascending,
+    itemSearch,
+    itemCategory,
+    itemSort,
+    expanded,
+  ]);
 
   const updateDensity = useCallback((next: ChaldeaDensity) => {
     setDensity(next);
@@ -178,6 +242,8 @@ function Library({ region }: { region: GameDataRegion }) {
     };
   }, [desktop, perform, report]);
 
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuBox = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -201,11 +267,14 @@ function Library({ region }: { region: GameDataRegion }) {
   }, [menu]);
 
   const servantClasses = useMemo(() => {
-    if (!snapshot) return [];
-    return [...new Set(snapshot.servants.map((s) => normalizeServantClassKey(s.class)))].filter(
-      Boolean,
-    );
+    const keys = new Set(snapshot?.servants.map((s) => normalizeServantClassKey(s.class)));
+    return [...new Set([...accountClassOrder, ...keys])];
   }, [snapshot]);
+  const hasAtk = snapshot?.servants.some((s) => s.atk != null);
+  useEffect(() => {
+    if (snapshot && !hasAtk && svtSort === 'atk') setSvtSort('bond');
+  }, [snapshot, hasAtk, svtSort]);
+  const missingAtk = snapshot?.servants.some((s) => s.atk == null);
 
   const closeSettings = useCallback(() => {
     setSettings(false);
@@ -321,6 +390,27 @@ function Library({ region }: { region: GameDataRegion }) {
                   启动抓包
                 </button>
 
+                {snapshot && (
+                  <button
+                    type="button"
+                    className="btn btn--sm"
+                    disabled={disabled || refreshing}
+                    onClick={async () => {
+                      setRefreshing(true);
+                      try {
+                        const result = await refreshGameData(region, true);
+                        setRefreshFailed(result.status === 'offline_fallback');
+                      } catch {
+                        setRefreshFailed(true);
+                      } finally {
+                        setRefreshing(false);
+                      }
+                    }}
+                  >
+                    {t(refreshing ? 'account.busy' : 'armilla.refresh')}
+                  </button>
+                )}
+                {refreshFailed && <span role="status">{t('armilla.offline')}</span>}
                 <button
                   type="button"
                   className="ch-gear-btn"
@@ -422,19 +512,11 @@ function Library({ region }: { region: GameDataRegion }) {
                       value={svtSearch}
                       onChange={(e) => setSvtSearch(e.target.value)}
                     />
-                    <select
-                      className="select ch-filter-select"
-                      aria-label={t('account.classes')}
-                      value={svtClass}
-                      onChange={(e) => setSvtClass(e.target.value)}
-                    >
-                      <option value="">{t('account.classes')}</option>
-                      {servantClasses.map((c) => (
-                        <option key={c} value={c}>
-                          {getServantClassDisplay(c)}
-                        </option>
-                      ))}
-                    </select>
+                    <ClassFilter
+                      choices={servantClasses}
+                      selected={svtClass}
+                      change={setSvtClass}
+                    />
                     <select
                       className="select ch-filter-select"
                       aria-label={t('account.allStars')}
@@ -454,20 +536,30 @@ function Library({ region }: { region: GameDataRegion }) {
                       aria-pressed={svtGrand}
                       onClick={() => setSvtGrand((v) => !v)}
                     >
-                      {t('account.grand')}
+                      {t('armilla.onlyGrand')}
                     </button>
                     <select
                       className="select ch-filter-select"
                       aria-label={t('account.sort')}
+                      title={missingAtk ? t('armilla.atkMissing') : undefined}
                       value={svtSort}
-                      onChange={(e) => setSvtSort(e.target.value)}
+                      onChange={(e) => setSvtSort(e.target.value as AccountSort)}
                     >
-                      {['bondDesc', 'bondAsc', 'level', 'number', 'stars'].map((k) => (
-                        <option key={k} value={k}>
-                          {t('account.' + k)}
+                      {['bond', 'level', 'number', 'stars', 'atk'].map((k) => (
+                        <option key={k} value={k} disabled={k === 'atk' && !hasAtk}>
+                          {t('armilla.' + k)}
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      className="btn ch-direction"
+                      aria-label={t(ascending ? 'armilla.asc' : 'armilla.desc')}
+                      title={t(ascending ? 'armilla.asc' : 'armilla.desc')}
+                      onClick={() => setAscending((prev) => !prev)}
+                    >
+                      {ascending ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+                    </button>
                   </div>
                 ) : (
                   <div className="ch-toolbar__filters">
@@ -541,6 +633,9 @@ function Library({ region }: { region: GameDataRegion }) {
                 </div>
               </div>
 
+              {view === 'servants' && missingAtk && (
+                <p className="ch-atk-note">{t('armilla.atkMissing')}</p>
+              )}
               <div className="ch-gallery-body">
                 {view === 'servants' ? (
                   <ServantsWall
@@ -553,9 +648,12 @@ function Library({ region }: { region: GameDataRegion }) {
                     stars={svtStars}
                     grand={svtGrand}
                     sort={svtSort}
+                    ascending={ascending}
                   />
                 ) : (
                   <ItemsWall
+                    expanded={expanded}
+                    setExpanded={setExpanded}
                     revision={revision}
                     data={snapshot}
                     catalog={catalog}
@@ -706,7 +804,10 @@ function LedgerDetails({ revision, data, catalog, bond, choose }: LedgerDetailsP
       ),
     [data.items, catalog],
   );
-  const teaId = tea[0]?.id ?? 94065901;
+  // Verified shared icon across tea batches. Counts still come from all owned batches.
+  const teaId = catalog?.items?.[94065901]?.faceUrl
+    ? 94065901
+    : (tea.find(({ id }) => catalog?.items?.[id]?.faceUrl)?.id ?? 94065901);
   const teaCount = useMemo(() => tea.reduce((n, x) => n + x.count, 0), [tea]);
 
   const supplies = useMemo(
@@ -716,9 +817,24 @@ function LedgerDetails({ revision, data, catalog, bond, choose }: LedgerDetailsP
       { id: 102, label: materials[102][0], fallbackGroup: 'bronze', count: counts.get(102) ?? 0 },
       { id: 104, label: materials[104][0], fallbackGroup: 'aqua', count: counts.get(104) ?? 0 },
       { id: teaId, label: t('account.tea'), fallbackGroup: 'gold', count: teaCount },
-      { id: 1000, label: materials[1000][0], fallbackGroup: 'special', count: counts.get(1000) ?? 0 },
-      { id: 6999, label: materials[6999][0], fallbackGroup: 'special', count: counts.get(6999) ?? 0 },
-      { id: 7999, label: materials[7999][0], fallbackGroup: 'special', count: counts.get(7999) ?? 0 },
+      {
+        id: 1000,
+        label: materials[1000][0],
+        fallbackGroup: 'special',
+        count: counts.get(1000) ?? 0,
+      },
+      {
+        id: 6999,
+        label: materials[6999][0],
+        fallbackGroup: 'special',
+        count: counts.get(6999) ?? 0,
+      },
+      {
+        id: 7999,
+        label: materials[7999][0],
+        fallbackGroup: 'special',
+        count: counts.get(7999) ?? 0,
+      },
     ],
     [counts, teaId, teaCount, t],
   );
@@ -825,17 +941,21 @@ function LazyMaterialTile({
 }: LazyMaterialTileProps) {
   const anchor = useRef<HTMLDivElement>(null);
   const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const attempted = useRef(-1);
 
   useEffect(() => {
     let alive = true;
+    if (iconUrl || attempted.current === revision) return;
     const node = anchor.current;
     if (!node) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting || !alive) return;
       observer.disconnect();
-      void resolveMaafgoAssetUrl('item', id, region, undefined, false)
+      void resolveMaafgoAssetUrl('item', id, region, revision)
         .then((url) => {
-          if (alive) setIconUrl(url);
+          if (!alive) return;
+          attempted.current = revision;
+          setIconUrl(url);
         })
         .catch(() => {
           if (alive) setIconUrl(null);
@@ -846,7 +966,7 @@ function LazyMaterialTile({
       alive = false;
       observer.disconnect();
     };
-  }, [id, region, revision]);
+  }, [id, region, revision, iconUrl]);
 
   return (
     <div ref={anchor} style={{ flex: 'none' }}>
@@ -854,6 +974,10 @@ function LazyMaterialTile({
         name={name}
         count={count}
         iconUrl={iconUrl}
+        onIconError={() => {
+          if (iconUrl) invalidateItemIcon(region, id, iconUrl);
+          setIconUrl(null);
+        }}
         background={background}
         fallbackGroup={fallbackGroup}
         size={size}
@@ -920,10 +1044,6 @@ function ServantCardItem({
 
   const frame = portraitFrame(servant);
   const bBucket = bondBucket(servant.bond_level);
-  const clsDisplay = getServantClassDisplay(normalizeServantClassKey(servant.class));
-  const skillsStr = servant.skills.map((n) => n ?? '—').join('/');
-  const hoverTip = `${displayName} · ${clsDisplay}${servant.skills.length ? ` · ${t('account.skills')} ${skillsStr}` : ''}`;
-
   return (
     <div ref={hostRef}>
       <FgoCardFrame
@@ -935,7 +1055,7 @@ function ServantCardItem({
         bond={servant.bond_level}
         bondLimit={servant.bond_limit}
         bondBucket={bBucket}
-        hoverTip={hoverTip}
+        hoverTip={false}
         density={density}
         ariaLabel={`${displayName} · ${t('account.portrait')}`}
         onClick={() =>
@@ -1056,7 +1176,14 @@ function FaceDialog({
     >
       <div className="modal ch-face-modal">
         <div className="modal__head">
-          <strong style={{ fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <strong
+            style={{
+              fontSize: 15,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {displayName}
           </strong>
           <button
@@ -1163,10 +1290,11 @@ interface ServantsWallProps {
   bond: string;
   density: ChaldeaDensity;
   search: string;
-  cls: string;
+  cls: string[];
   stars: string;
   grand: boolean;
-  sort: string;
+  ascending: boolean;
+  sort: AccountSort;
 }
 
 function ServantsWall({
@@ -1178,6 +1306,7 @@ function ServantsWall({
   cls,
   stars,
   grand,
+  ascending,
   sort,
 }: ServantsWallProps) {
   const { t } = useTranslation();
@@ -1185,16 +1314,19 @@ function ServantsWall({
 
   const rows = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    return data.servants
-      .filter((s) => {
+    return accountGridRows(
+      data.servants,
+      normalizeServantClassKey,
+      grand,
+      sort,
+      ascending,
+      (s, key) => {
         if (
-          (grand && !s.is_grand) ||
           (bond && bondBucket(s.bond_level) !== bond) ||
-          (cls && normalizeServantClassKey(s.class) !== cls) ||
+          (cls.length && !cls.includes(key)) ||
           (stars && String(s.rarity) !== stars)
-        ) {
+        )
           return false;
-        }
         const meta = catalog?.servants[s.id];
         return (
           !keyword ||
@@ -1203,15 +1335,9 @@ function ServantsWall({
             .toLowerCase()
             .includes(keyword)
         );
-      })
-      .sort((a, b) => {
-        const byNo = (a.collection_no ?? a.id) - (b.collection_no ?? b.id);
-        if (sort === 'number') return byNo;
-        if (sort === 'level') return (b.level ?? -1) - (a.level ?? -1) || byNo;
-        if (sort === 'stars') return (b.rarity ?? -1) - (a.rarity ?? -1) || byNo;
-        return compareBond(a, b, sort === 'bondAsc') || byNo;
-      });
-  }, [data, catalog, search, cls, stars, sort, bond, grand]);
+      },
+    );
+  }, [data, catalog, search, cls, stars, sort, bond, grand, ascending]);
 
   return (
     <>
@@ -1237,6 +1363,8 @@ function ServantsWall({
 }
 
 interface ItemsWallProps {
+  expanded: boolean;
+  setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
   revision: number;
   data: AccountSnapshot;
   catalog: BattleDisplayCatalog | null;
@@ -1247,6 +1375,8 @@ interface ItemsWallProps {
 }
 
 function ItemsWall({
+  expanded,
+  setExpanded,
   data,
   catalog,
   revision,
@@ -1256,7 +1386,7 @@ function ItemsWall({
   sort,
 }: ItemsWallProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+
   const keyword = search.trim().toLowerCase();
 
   const sections = [
@@ -1342,5 +1472,125 @@ function ItemsWall({
         );
       })}
     </>
+  );
+}
+
+const classIcons = import.meta.glob<string>('../../assets/servant-classes/*.png', {
+  eager: true,
+  import: 'default',
+});
+
+function ClassFilter({
+  choices,
+  selected,
+  change,
+}: {
+  choices: string[];
+  selected: string[];
+  change: (keys: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const host = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!host.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open, close]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const panel = host.current?.querySelector<HTMLElement>('.ch-classes');
+    panel?.querySelector('button')?.focus({ preventScroll: true });
+    panel?.scrollIntoView({ block: 'nearest' });
+  }, [open]);
+  const icon = (key: string) => {
+    const url = classIcons['../../assets/servant-classes/' + key + '.png'];
+    return url ? (
+      <img key={key} src={url} alt="" />
+    ) : (
+      <span key={key}>{getServantClassDisplay(key).slice(0, 2)}</span>
+    );
+  };
+  const label = selected.length
+    ? selected.map(getServantClassDisplay).join(', ')
+    : t('account.classes');
+  return (
+    <div
+      className="ch-class-filter"
+      ref={host}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.stopPropagation();
+          close();
+          return;
+        }
+        const delta = (
+          { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -5, ArrowDown: 5 } as Record<string, number>
+        )[e.key];
+        if (!delta) return;
+        const buttons = Array.from(
+          e.currentTarget.querySelectorAll<HTMLButtonElement>('.ch-classes-grid button'),
+        );
+        const i = buttons.indexOf(e.target as HTMLButtonElement);
+        if (i >= 0) {
+          e.preventDefault();
+          buttons[i + delta]?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="btn"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen(!open)}
+      >
+        {selected.length ? selected.slice(0, 3).map(icon) : label}
+        {selected.length > 3 && '+' + (selected.length - 3)}
+      </button>
+      {open && (
+        <div className="ch-classes" role="group" aria-label={t('account.classes')}>
+          <div className="ch-classes-grid">
+            {choices.map((key) => {
+              const on = selected.includes(key);
+              const name = getServantClassDisplay(key);
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  aria-label={name}
+                  title={name}
+                  aria-pressed={on}
+                  onClick={() =>
+                    change(on ? selected.filter((x) => x !== key) : [...selected, key])
+                  }
+                >
+                  {icon(key)}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="btn btn--sm" onClick={() => change([])}>
+            {t('armilla.reset')}
+          </button>
+          <button type="button" className="btn btn--sm" onClick={close}>
+            {t('account.closeFace')}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

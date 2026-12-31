@@ -176,3 +176,63 @@
   font-size: 14px;
   color: var(--text-secondary);
 }
+
+.armilla-logistics-root { --tone: var(--gem-emerald); }
+.armilla-logistics-root .logistics-rail { border: none; background: transparent; gap: 0; padding: 0; }
+.logistics-rail .rail-item, .logistics-rail .rail-item .rail-icon-box {
+  border: 0; background: none; box-shadow: none; color: #585858;
+}
+.logistics-rail .rail-item:hover, .logistics-rail .rail-item.active { color: #046c55; }
+.logistics-rail .rail-item.active::after { display: none; }
+.logistics-rail .rail-item .rail-icon-box { width: 32px; height: 32px; color: inherit; }
+.logistics-rail .rail-icon-box svg { width: 27px; height: 27px; }
+.logistics-rail .rail-item + .rail-item::before {
+  content: ""; position: absolute; top: 0; left: 12%; width: 76%; height: 1px;
+  background: linear-gradient(90deg,transparent,#baa36c 42%,#baa36c 58%,transparent);
+}
+.armilla-logistics-root .switch[data-tone=keep][aria-checked=true] {
+  background: linear-gradient(#ffd58d,#de9425,#b76319); border-color: #9b550c;
+  box-shadow: inset 0 0 0 1px #fff8,0 1px 5px #ba681239;
+}
+.armilla-logistics-root .switch[data-tone=sell][aria-checked=true] {
+  background: linear-gradient(#ffdc8d,#e15e31,#a32616); border-color: #a32616;
+  box-shadow: inset 0 0 0 1px #fff8,0 1px 5px #ba391239;
+}
+.armilla-logistics-root .switch[data-tone][aria-checked=true]::before { background: #fff2; border-color: #fff7; box-shadow: none; }
+.armilla-logistics-root .keep-tile.counted { border-color: #c49845; box-shadow: 0 1px 3px #a05a0017; }
+
+.armilla-more-root { --tone: #d78b00; --color-accent: #915500; }
+.armilla-shell .frieze-header .meta-more.active,
+.armilla-more-root .more-grid .btn--primary,
+.armilla-more-root .switch[aria-checked=true] {
+  background: linear-gradient(118deg,#fff8 0%,transparent 30%,#fff4 56%,transparent 66%),linear-gradient(#ffe594,#ffcd3c 42%,#eba10b 72%,#ffca3c);
+  border-color: #aa6b08; color: #472600; text-shadow: 0 1px 1px #fff9;
+  box-shadow: inset 0 0 0 1px #fff9,inset 0 -2px 4px #af5d0066,0 2px 7px #a7600030;
+}
+.armilla-more-root .more-grid .btn--primary::after { border-color: #fff4b8 #ffd668 #bb7109 #ebaa23; }
+.armilla-more-root .switch[aria-checked=true]::before { background: linear-gradient(#fff5,#ffa60011); border-color: #ffedaa; box-shadow: none; }
+.armilla-more-root .more-grid { grid-template-columns: repeat(3, minmax(0,1fr)); height: 100%; }
+.armilla-more-root .more-card > .card-head { flex: 0 0 59px; padding: 10px 16px; gap: 6px; margin: 0; }
+.armilla-more-root .card-title { font-size: 15px; font-weight: 600; }
+.armilla-more-root .more-card__body { display: block; padding: 6px 17px 10px; min-height: 0; overflow: auto; font-size: 13px; }
+.armilla-more-root .more-card__options { gap: 0; padding: 0; border: 0; }
+.armilla-more-root .param-row, .armilla-more-root [data-option-key] > .flex {
+  min-height: 36px; padding: 3px 0; margin: 0; gap: 6px; flex-wrap: wrap;
+}
+.armilla-more-root .param-row__label, .armilla-more-root [data-option-key] :is(.text-sm,button,input) { font-size: 13px; }
+.armilla-more-root [data-option-key] > .flex > :first-child { flex: 1 1 auto; max-width: none; }
+.armilla-more-root [data-option-key] > .flex > .w-\[30\%\], .armilla-more-root .more-local .select {
+  width: 100% !important; min-width: 0; max-width: none; flex: 1 1 100%;
+}
+.armilla-more-root [data-option-key] > :not(:last-child) { margin-block-end: 0; }
+.armilla-more-root :is(.more-option-note, summary, [role=status]) { font-size: 12px; line-height: 18px; color: var(--text-secondary); }
+.armilla-more-root .more-option-note { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.armilla-more-root summary { cursor: pointer; color: #805010; }
+.armilla-more-root .more-extra > summary { padding: 8px 0; border-top: 1px solid var(--border); }
+.armilla-more-root .more-card__foot, .armilla-more-root .more-placeholder {
+  height: 68px; flex: 0 0 68px; background: linear-gradient(white,#fafafa); gap: 8px;
+}
+.armilla-more-root .more-card__foot [role=status] { margin-right: auto; }
+.armilla-more-root .more-card__action-btn { height: 36px; min-width: 116px; font-size: 13.5px; }
+.armilla-more-root .more-placeholder .card-head { margin: 0; }
+.armilla-more-root .more-placeholder:hover { background: #fff9e9; }

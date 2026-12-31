@@ -95,6 +95,7 @@ export function FinaleConfigModal({
                 data-active={finaleState.startLocation === 'support_or_team'}
                 disabled={isRunning}
                 onClick={() => onStartLocationChange('support_or_team')}
+                role="radio" aria-checked={finaleState.startLocation === 'support_or_team'}
                 className={`seg__item${finaleState.startLocation === 'support_or_team' ? ' active' : ''}`}
               >
                 助战 / 编队页
@@ -105,6 +106,7 @@ export function FinaleConfigModal({
                 data-active={finaleState.startLocation === 'map_or_home'}
                 disabled={isRunning}
                 onClick={() => onStartLocationChange('map_or_home')}
+                role="radio" aria-checked={finaleState.startLocation === 'map_or_home'}
                 className={`seg__item${finaleState.startLocation === 'map_or_home' ? ' active' : ''}`}
               >
                 主界面 / 地图
@@ -237,6 +239,7 @@ export function FinaleConfigModal({
                     data-active={finaleState.pointMode === '已知点位'}
                     disabled={isRunning}
                     onClick={() => onPointModeChange('已知点位')}
+                    aria-pressed={finaleState.pointMode === '已知点位'}
                     className={`seg__item${finaleState.pointMode === '已知点位' ? ' active' : ''}`}
                     style={{ height: 24, fontSize: 11.5 }}
                   >
@@ -248,6 +251,7 @@ export function FinaleConfigModal({
                     data-active={finaleState.pointMode === '手动填写'}
                     disabled={isRunning}
                     onClick={() => onPointModeChange('手动填写')}
+                    aria-pressed={finaleState.pointMode === '手动填写'}
                     className={`seg__item${finaleState.pointMode === '手动填写' ? ' active' : ''}`}
                     style={{ height: 24, fontSize: 11.5 }}
                   >
